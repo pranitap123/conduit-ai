@@ -52,6 +52,15 @@ jobs:
       - name: Build
         run: npm run build -w gateway && npm run build -w dashboard
 
+      - name: Lint
+        run: npm run lint -w dashboard
+
+      # The built dashboard, served by the built gateway, in a real browser.
+      - name: Browser tests
+        run: |
+          npx -w dashboard playwright install --with-deps chromium
+          npm run test:e2e
+
   docker:
     runs-on: ubuntu-latest
     steps:

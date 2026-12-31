@@ -47,6 +47,8 @@ async function makeActor(label: string): Promise<Actor> {
   const email = `${label}-${Math.random().toString(36).slice(2)}@example.com`;
   const signup = await app.inject({
     method: 'POST', url: '/api/auth/signup',
+    // Its own address, so that the signup limit does not count actors together.
+    headers: { 'x-forwarded-for': `10.${Array.from({ length: 3 }, () => Math.floor(Math.random() * 256)).join('.')}` },
     payload: { email, password: 'a-long-enough-password', orgName: `${label} Inc` },
   });
   expect(signup.statusCode).toBe(201);
@@ -230,6 +232,91 @@ describe('RBAC', () => {
     // Read access is unaffected.
     expect((await get('/api/overview', member.cookie)).statusCode).toBe(200);
   });
+});
+
+describe('sessions', () => {
+  it('ends every session for the user when asked, not only this browser\'s', async () => {
+    const carol = await makeActor('carol');
+    const res = await app.inject({
+      method: 'POST', url: '/api/auth/logout-everywhere', headers: { cookie: carol.cookie },
+    });
+    expect(res.statusCode).toBe(200);
+    // The same cookie, as a thief would hold it: still signed, still unexpired.
+    expect((await get('/api/me', carol.cookie)).statusCode).toBe(401);
+    expect((await get('/api/me', alice.cookie)).statusCode).toBe(200);
+  });
+
+  it('refuses a state change that another website started', async () => {
+    const from = async (headers: Record<string, string>): Promise<number> => (await app.inject({
+      method: 'POST', url: '/api/keys', headers: { cookie: alice.cookie, ...headers }, payload: { name: 'csrf' },
+    })).statusCode;
+    expect(await from({ 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' })).toBe(403);
+    expect(await from({ 'sec-fetch-site': 'same-origin', origin: 'https://dash.example' })).toBe(201);
+    // The configured dashboard origin may live on another site.
+    expect(await from({ 'sec-fetch-site': 'cross-site', origin: 'http://localhost:5173' })).toBe(201);
+  });
+});
+
+describe('request explorer input', () => {
+  it('pages through rows that share a timestamp without skipping or repeating any', async () => {
+    const dave = await makeActor('dave');
+    const { project_id } = await db.selectFrom('requests').select('project_id')
+      .where('id', '=', dave.requestId).executeTakeFirstOrThrow();
+    await db.insertInto('requests').values(Array.from({ length: 6 }, () => ({
+      org_id: dave.orgId, project_id, provider: 'mock', model: 'm', status: 'SUCCESS' as const,
+      status_code: 200, latency_ms: 1, created_at: '2026-01-01T00:00:00.123456Z',
+    }))).execute();
+
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: InjectResponse = await get(`/api/requests?limit=2${cursor === null ? '' : `&before=${encodeURIComponent(cursor)}`}`, dave.cookie);
+      const body = page.json() as { data: Array<{ id: string }>; nextCursor: string | null };
+      ids.push(...body.data.map((r) => r.id));
+      cursor = body.nextCursor;
+    } while (cursor !== null && ids.length < 20);
+    expect(ids).toHaveLength(7);
+    expect(new Set(ids).size).toBe(7);
+  });
+
+  it('answers nonsense with a client error, not a 500', async () => {
+    expect((await get('/api/requests/not-a-uuid', alice.cookie)).statusCode).toBe(404);
+    expect((await get('/api/requests?before=yesterday', alice.cookie)).statusCode).toBe(400);
+    expect((await get('/api/requests?status=GREAT', alice.cookie)).statusCode).toBe(400);
+    const revoke = await app.inject({ method: 'POST', url: '/api/keys/nope/revoke', headers: { cookie: alice.cookie } });
+    expect(revoke.statusCode).toBe(404);
+  });
+});
+
+describe('key lifecycle', () => {
+  it('records when a key was last used, and honours an expiry chosen at creation', async () => {
+    const list = (await get('/api/keys', alice.cookie)).json() as Array<{ id: string; last_used_at: string | null }>;
+    expect(list.find((k) => k.id === alice.keyId)!.last_used_at).not.toBeNull();
+
+    const res = await app.inject({
+      method: 'POST', url: '/api/keys', headers: { cookie: alice.cookie }, payload: { name: 'temp', expiresInDays: 30 },
+    });
+    const days = (Date.parse((res.json() as { expires_at: string }).expires_at) - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThan(30.1);
+  });
+
+  it('keeps the original revocation time when a key is revoked twice', async () => {
+    const erin = await makeActor('erin');
+    const revoke = () => app.inject({ method: 'POST', url: `/api/keys/${erin.keyId}/revoke`, headers: { cookie: erin.cookie } });
+    const at = async () => ((await get('/api/keys', erin.cookie)).json() as Array<{ revoked_at: string }>)[0]!.revoked_at;
+    await revoke();
+    const first = await at();
+    expect((await revoke()).statusCode).toBe(200);
+    expect(await at()).toBe(first);
+  });
+});
+
+it('sends a content security policy that allows only this origin', async () => {
+  const csp = String((await app.inject({ url: '/health' })).headers['content-security-policy']);
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain('unsafe-eval');
 });
 
 describe('auth rate limiting', () => {

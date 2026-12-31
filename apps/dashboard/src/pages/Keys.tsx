@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, type ApiKeyRow } from '../lib/api';
 import { formatDateTime } from '../lib/format';
-import { Button, Empty, ErrorState, Field, Loading } from '../components/primitives';
+import { Button, Empty, ErrorState, Field, inputClass, Loading } from '../components/primitives';
 
 export function Keys() {
   const [keys, setKeys] = useState<ApiKeyRow[] | null>(null);
@@ -9,6 +10,7 @@ export function Keys() {
   const [creating, setCreating] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [days, setDays] = useState('');
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -21,17 +23,17 @@ export function Keys() {
     if (name.trim() === '') return;
     setBusy(true); setCreateError(null);
     try {
-      const res = await api.createKey(name.trim());
+      const res = await api.createKey(name.trim(), days === '' ? undefined : Number(days));
       setSecret(res.plaintext);
-      setName(''); setCreating(false);
+      setName(''); setDays(''); setCreating(false);
       load();
     } catch (e) {
       setCreateError((e as Error).message);
     } finally { setBusy(false); }
   };
 
-  const active = keys?.filter((k) => k.revoked_at === null) ?? [];
-  const revoked = keys?.filter((k) => k.revoked_at !== null) ?? [];
+  const active = keys?.filter((k) => !isEnded(k)) ?? [];
+  const ended = keys?.filter(isEnded) ?? [];
 
   return (
     <div>
@@ -43,6 +45,16 @@ export function Keys() {
       {creating && (
         <form className="mt-8 p-6 sm:p-8 rounded-xl bg-surface max-w-xl" onSubmit={(e) => { e.preventDefault(); void create(); }}>
           <Field label="What will use this key?" value={name} onChange={setName} placeholder="Checkout service" required autoFocus />
+          <label className="block mt-5">
+            <span className="block mb-1.5 font-semibold">Stops working</span>
+            <select value={days} onChange={(e) => setDays(e.target.value)} className={inputClass}>
+              <option value="">Never, until you revoke it</option>
+              <option value="7">After 7 days</option>
+              <option value="30">After 30 days</option>
+              <option value="90">After 90 days</option>
+              <option value="365">After a year</option>
+            </select>
+          </label>
           {createError !== null && <p role="alert" className="mt-3 text-failed-ink font-semibold">{createError}</p>}
           <div className="mt-5 flex gap-3">
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating…' : 'Create a key'}</Button>
@@ -62,16 +74,44 @@ export function Keys() {
           ) : (
             <>
               <ul>{active.map((k) => <KeyRow key={k.id} k={k} onRevoked={load} />)}</ul>
-              {revoked.length > 0 && (
+              {ended.length > 0 && (
                 <section className="mt-14">
-                  <h2 className="sign text-[24px] mb-4">Revoked</h2>
-                  <ul className="text-ink-soft">{revoked.map((k) => <KeyRow key={k.id} k={k} onRevoked={load} />)}</ul>
+                  <h2 className="sign text-[24px] mb-4">No longer working</h2>
+                  <ul className="text-ink-soft">{ended.map((k) => <KeyRow key={k.id} k={k} onRevoked={load} />)}</ul>
                 </section>
               )}
             </>
           )}
       </div>
+      <SignOutEverywhere />
     </div>
+  );
+}
+
+const isEnded = (k: ApiKeyRow): boolean =>
+  k.revoked_at !== null || (k.expires_at !== null && Date.parse(k.expires_at) <= Date.now());
+
+function keyHistory(k: ApiKeyRow): string {
+  if (k.revoked_at !== null) return `Revoked ${formatDateTime(k.revoked_at)}`;
+  if (k.expires_at !== null) return `${isEnded(k) ? 'Expired' : 'Expires'} ${formatDateTime(k.expires_at)}`;
+  return `Created ${formatDateTime(k.created_at)}`;
+}
+
+function SignOutEverywhere() {
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const run = (): void => {
+    api.logoutEverywhere().then(() => navigate('/login')).catch((e: Error) => setError(e.message));
+  };
+  return (
+    <section className="mt-20 flex flex-wrap items-center justify-between gap-5">
+      <div>
+        <h2 className="sign text-[24px]">Left yourself signed in somewhere?</h2>
+        <p className="mt-2 text-ink-soft">This signs you out on every device, including this one. Your keys keep working.</p>
+        {error !== null && <p role="alert" className="mt-2 text-failed-ink font-semibold">{error}</p>}
+      </div>
+      <Button onClick={run}>Sign out everywhere</Button>
+    </section>
   );
 }
 
@@ -90,9 +130,10 @@ function KeyRow({ k, onRevoked }: { k: ApiKeyRow; onRevoked: () => void }) {
         <p className="code text-[14px] text-ink-soft">tg_live_{k.prefix}…{k.last4}</p>
       </div>
       <p className="text-ink-soft num basis-56 sm:text-right">
-        {k.revoked_at !== null ? `Revoked ${formatDateTime(k.revoked_at)}` : `Created ${formatDateTime(k.created_at)}`}
+        {keyHistory(k)}
+        <span className="block text-[14px]">{k.last_used_at === null ? 'Never used' : `Last used ${formatDateTime(k.last_used_at)}`}</span>
       </p>
-      {k.revoked_at === null && (asking ? (
+      {!isEnded(k) && (asking ? (
         <div className="flex flex-wrap items-center gap-3" role="group" aria-label={`Revoke ${k.name}`}>
           <span className="font-semibold">Apps using it stop working now.</span>
           <Button variant="danger" onClick={() => void revoke()}>Revoke key</Button>

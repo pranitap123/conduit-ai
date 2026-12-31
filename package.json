@@ -11,7 +11,8 @@
     "test": "npm run test -w gateway",
     "typecheck": "npm run typecheck -w gateway && npm run typecheck -w dashboard",
     "migrate": "npm run migrate -w gateway",
-    "seed": "npm run seed -w gateway --"
+    "seed": "npm run seed -w gateway --",
+    "test:e2e": "npm run test:e2e -w dashboard"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

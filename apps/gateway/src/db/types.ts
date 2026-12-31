@@ -23,6 +23,7 @@ export interface UsersTable {
   email: string;
   password_hash: string;
   created_at: DefaultedTimestamp;
+  sessions_revoked_at: Timestamp | null;
 }
 
 export interface MembershipsTable {
@@ -78,6 +79,7 @@ export interface RequestsTable {
   response_body: ColumnType<unknown, string | null, string | null> | null;
   trace_id: string | null;
   created_at: DefaultedTimestamp;
+  redacted_count: Generated<number>;
 }
 
 export interface RequestAttemptsTable {

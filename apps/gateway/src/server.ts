@@ -25,6 +25,7 @@ const app = await buildApp({
   rateLimitPerMinute: env.rateLimitPerMinute,
   cacheTtlSeconds: env.cacheTtlSeconds,
   upstreamTimeoutMs: env.upstreamTimeoutMs,
+  redactPii: env.redactPii,
   authSecret: env.authSecret,
   corsOrigin: env.corsOrigin,
   secureCookies: env.nodeEnv === 'production' && process.env.SECURE_COOKIES !== 'false',

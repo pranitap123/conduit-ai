@@ -19,6 +19,7 @@ export interface AppDeps {
   rateLimitPerMinute?: number;
   cacheTtlSeconds?: number;
   upstreamTimeoutMs?: number;
+  redactPii?: boolean;
   authSecret?: string;
   corsOrigin?: string;
   secureCookies?: boolean;
@@ -49,24 +50,39 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     trustProxy: deps.trustProxy ?? false,
   });
 
-  // Security headers. contentSecurityPolicy is off because this process serves
-  // JSON and SSE only — the dashboard is a separate static origin.
-  await app.register(helmet, { contentSecurityPolicy: false });
+  // The dashboard loads nothing from anywhere else, fonts included, so the
+  // policy can be as strict as "only this origin". Script injected through a
+  // user-supplied string would have nowhere to load from and nothing to run it.
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        'default-src': ["'self'"],
+        'img-src': ["'self'", 'data:'],
+        'object-src': ["'none'"],
+        'base-uri': ["'none'"],
+        'form-action': ["'self'"],
+        'frame-ancestors': ["'none'"],
+      },
+    },
+  });
 
+  const corsOrigin = deps.corsOrigin ?? 'http://localhost:5173';
   // credentials: true is required for the session cookie to be sent from the
   // dashboard origin. That makes the origin allowlist load-bearing — a wildcard
   // here would let any site make authenticated requests on a user's behalf.
   await app.register(cors, {
-    origin: [deps.corsOrigin ?? 'http://localhost:5173'],
+    origin: [corsOrigin],
     credentials: true,
   });
 
-  await app.register(healthRoutes);
+  await app.register(healthRoutes, { db: deps.db, redis: deps.redis });
   await app.register(dashboardRoutes, {
     db: deps.db,
     redis: deps.redis,
     authSecret: deps.authSecret ?? 'dev-only-insecure-secret',
     secureCookies: deps.secureCookies ?? false,
+    dashboardOrigin: corsOrigin,
   });
   await app.register(gatewayRoutes, {
     db: deps.db,
@@ -75,6 +91,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     rateLimitPerMinute: deps.rateLimitPerMinute ?? 600,
     cacheTtlSeconds: deps.cacheTtlSeconds ?? 300,
     upstreamTimeoutMs: deps.upstreamTimeoutMs ?? 30_000,
+    redactPii: deps.redactPii ?? false,
   });
 
   if (deps.staticRoot !== undefined) {

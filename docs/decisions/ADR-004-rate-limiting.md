@@ -41,12 +41,17 @@ The previous window is assumed uniformly distributed. If a caller front-loads
 all traffic into the first second of a window, the estimate slightly overcounts
 later. Bounded, and it errs toward refusing — the safe direction.
 
-## Failure mode
+## Failure mode: closed
 `enableOfflineQueue: false`, so a Redis outage makes `check()` throw rather than
-silently admitting everything. **Currently that surfaces as a 500.** Whether the
-gateway should fail open (serve traffic, lose enforcement) or fail closed
-(refuse traffic) is a product decision that is not yet made. Recorded here so it
-is not mistaken for an oversight.
+queue. The gateway then refuses with **503** and `Retry-After`, and writes a
+ledger row with `error_code = rate_limiter_unavailable`.
+
+*Rejected: failing open.* With no counter there is no limit, and unlimited
+traffic through this service is unlimited spending on someone's provider
+account. A client can retry a 503; nobody can un-spend the money.
+
+The response cache is the opposite: an unreachable cache is a miss, never an
+error. `/ready` also reports 503, so a load balancer stops sending traffic.
 
 ## Subject
 Keyed on `key:<apiKeyId>` — the finest-grained subject the caller controls, so

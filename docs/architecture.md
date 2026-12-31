@@ -20,12 +20,15 @@ POST /v1/chat/completions
   ├─ 2. validate        zod: model, messages, max_tokens, temperature, stream
   │                     failure → 400
   │
+  ├─ 2a. redact        optional: personal details → placeholders (ADR-014)
+  │
   ├─ 2b. idempotency    key present? → look up a stored response for this org
   │                     hit → return original bytes, no new ledger row, no charge
   │
   ├─ 3. rate limit      one atomic Redis EVALSHA, sliding-window counter,
   │                     subject = key:<apiKeyId>
   │                     refused → 429 + Retry-After, LEDGER ROW WRITTEN
+  │                     Redis unreachable → 503, LEDGER ROW WRITTEN
   │
   ├─ 4. route           registry resolves model → providers in failover order,
   │                     or 404 + ledger row
@@ -53,13 +56,13 @@ defeats the product.
 | Path | Responsibility |
 |---|---|
 | `config/env.ts` | Fail-fast config. Missing var crashes before the port opens |
-| `db/` | Kysely client, typed schema, forward-only SQL migrator |
+| `db/` | Kysely client, typed schema, forward-only SQL migrator, row-level security |
 | `auth/` | API key generation, hashing, verification; scrypt passwords |
 | `providers/` | Provider interface, mock, OpenAI-compatible adapter, registry |
 | `limits/` | Redis sliding-window limiter (Lua) |
 | `cache/` | Tenant-scoped response cache |
 | `billing/` | Exact-decimal cost engine, versioned pricing lookup |
-| `gateway/` | The proxy route, provider failover, usage ledger writes, idempotent replay |
+| `gateway/` | The proxy route, redaction, provider failover, usage ledger writes, idempotent replay |
 | `dashboard/` | Session auth, RBAC, tenant-scoped analytics queries |
 | `jobs/` | BullMQ worker: idempotency retention, late pricing |
 | `lib/` | Logger, Redis client, tracing |

@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { SpanKind, SpanStatusCode, type Span } from '@opentelemetry/api';
+import type { OutgoingHttpHeaders } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Kysely } from 'kysely';
@@ -13,6 +14,7 @@ import { ProviderRegistry } from '../providers/registry.js';
 import type { CompletionRequest, StreamChunk, TokenUsage } from '../providers/types.js';
 import { incomingContext, sampledTraceId, withSpan } from '../lib/tracing.js';
 import { apiError } from './errors.js';
+import { redactMessages } from './redact.js';
 import { callWithFailover, ProviderHealth, type Attempt } from './failover.js';
 import { findReplay, isUniqueViolation, recordUsage, type AttemptRecord } from './usage.js';
 
@@ -35,6 +37,8 @@ export interface GatewayDeps {
   cacheTtlSeconds: number;
   /** Applies to each provider attempt, not to the request as a whole. */
   upstreamTimeoutMs: number;
+  /** Remove personal details from prompts before they leave. ADR-014. */
+  redactPii: boolean;
 }
 
 interface Outcome {
@@ -44,7 +48,8 @@ interface Outcome {
   /** Every upstream attempt. Omitted when upstream was never called. */
   attempts?: AttemptRecord[];
   errorCode?: string; errorMessage?: string;
-  responseBody?: unknown;
+  /** The answer to replay for this Idempotency-Key. Only a row that has one keeps the key. */
+  replayBody?: unknown;
 }
 
 export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Promise<void> {
@@ -99,9 +104,13 @@ export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Pr
     }
     const body = parsed.data;
     span.setAttribute('gen_ai.request.model', body.model);
+    // Before the cache, the provider and everything else that could keep a copy.
+    const { messages, count: redactedCount } = deps.redactPii
+      ? redactMessages(body.messages) : { messages: body.messages, count: 0 };
+    if (redactedCount > 0) reply.header('x-conduit-redacted', String(redactedCount));
     const completion: CompletionRequest = {
       model: body.model,
-      messages: body.messages,
+      messages,
       ...(body.max_tokens === undefined ? {} : { maxTokens: body.max_tokens }),
       ...(body.temperature === undefined ? {} : { temperature: body.temperature }),
     };
@@ -158,14 +167,16 @@ export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Pr
         traceId: sampledTraceId(),
         errorCode: args.errorCode ?? null,
         errorMessage: args.errorMessage ?? null,
-        idempotencyKey,
-        responseBody: args.responseBody ?? null,
+        idempotencyKey: args.replayBody === undefined ? null : idempotencyKey,
+        responseBody: args.replayBody ?? null,
+        redactedCount,
       });
     });
 
-    // A failure to write the ledger must not be swallowed, EXCEPT for the
-    // idempotency race, where losing the unique-index contest is the expected
-    // outcome rather than an error.
+    // A failure to write the ledger must not be swallowed. Losing the
+    // idempotency race is not a failure: the caller gets the winner's answer.
+    // But this request ran too, and may have been charged for, so it is still
+    // recorded, without the key.
     const finishTolerant = async (
       args: Outcome,
     ): Promise<'written' | 'duplicate'> => {
@@ -173,16 +184,34 @@ export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Pr
         await finish(args);
         return 'written';
       } catch (err) {
-        if (isUniqueViolation(err)) return 'duplicate';
-        throw err;
+        if (!isUniqueViolation(err)) throw err;
+        const { replayBody: _, ...unkeyed } = args;
+        await finish(unkeyed);
+        return 'duplicate';
       }
     };
 
     // ---- 3. rate limit --------------------------------------------------
     // Keyed by API key: the finest-grained subject the caller controls, so one
     // noisy key cannot exhaust its whole org's quota.
+    //
+    // Fails CLOSED. With no counter there is no limit, and unlimited traffic
+    // here is unlimited spending. ADR-004.
     const rl = await withSpan('rate_limit', {}, () =>
-      limiter.check(`key:${ctx.apiKeyId}`, deps.rateLimitPerMinute, 60_000));
+      limiter.check(`key:${ctx.apiKeyId}`, deps.rateLimitPerMinute, 60_000)).catch((err: unknown) => {
+      request.log.error({ err }, 'rate limiter unavailable; refusing');
+      return null;
+    });
+    if (rl === null) {
+      await finishTolerant({
+        status: 'RATE_LIMITED', statusCode: 503, provider: 'none',
+        usage: null, cacheHit: false, streamed: false,
+        errorCode: 'rate_limiter_unavailable',
+        errorMessage: 'The rate limit could not be checked, so the request was refused',
+      });
+      return reply.code(503).header('retry-after', '5').send(
+        apiError('api_error', 'Temporarily unavailable, retry shortly', requestId));
+    }
     reply.header('x-ratelimit-limit', String(rl.limit));
     reply.header('x-ratelimit-remaining', String(rl.remaining));
     if (!rl.allowed) {
@@ -220,7 +249,7 @@ export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Pr
           status: 'SUCCESS', statusCode: 200, provider: preferred.name,
           usage: { promptTokens: 0, completionTokens: 0 },
           cacheHit: true, streamed: false,
-          responseBody: idempotencyKey === null ? null : hit,
+          ...(idempotencyKey === null ? {} : { replayBody: hit }),
         });
         return reply.code(200).send(hit);
       }
@@ -282,7 +311,7 @@ export async function gatewayRoutes(app: FastifyInstance, deps: GatewayDeps): Pr
     const outcome = await finishTolerant({
       status: 'SUCCESS', statusCode: 200, provider,
       usage: result.usage, attempts, cacheHit: false, streamed: false,
-      responseBody: idempotencyKey === null ? null : result,
+      ...(idempotencyKey === null ? {} : { replayBody: result }),
     });
 
     if (outcome === 'duplicate' && idempotencyKey !== null) {
@@ -317,6 +346,8 @@ async function streamResponse(
 ): Promise<void> {
   const provider = attempt.provider.name;
   reply.raw.writeHead(200, {
+    // Written to the raw socket, so headers set earlier must be carried over.
+    ...(reply.getHeaders() as OutgoingHttpHeaders),
     'content-type': 'text/event-stream',
     'cache-control': 'no-cache, no-transform',
     connection: 'keep-alive',

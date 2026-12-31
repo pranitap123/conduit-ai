@@ -173,6 +173,9 @@ export function loadConfig(source: EnvSource) {
     cacheTtlSeconds: Number(optional(source, 'CACHE_TTL_SECONDS', '300')),
     upstreamTimeoutMs: Number(optional(source, 'UPSTREAM_TIMEOUT_MS', '30000')),
 
+    /** Remove emails, card numbers and similar from prompts. Off: it changes what the model sees. */
+    redactPii: optional(source, 'PII_REDACTION', 'false') === 'true',
+
     /** Background jobs run in this process unless switched off. */
     jobsEnabled: optional(source, 'JOBS_ENABLED', 'true') !== 'false',
     idempotencyRetentionHours: numberInRange(source, 'IDEMPOTENCY_RETENTION_HOURS', '24', 1, 24 * 365),

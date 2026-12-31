@@ -173,6 +173,7 @@ function TraceBody({ d }: { d: RequestDetail }) {
         <Row label="Tokens in">{d.prompt_tokens ?? 'not reported'}</Row>
         <Row label="Tokens out">{d.completion_tokens ?? 'not reported'}</Row>
         <Row label="Streamed">{d.streamed ? 'Yes' : 'No'}</Row>
+        {d.redacted_count > 0 && <Row label="Personal details removed">{d.redacted_count}</Row>}
         <Row label="Project">{d.project_name ?? 'Deleted'}</Row>
         <Row label="Key">{d.api_key_name ?? 'Deleted'}</Row>
         <Row label="Request ID"><span className="code text-[14px]">{d.id}</span></Row>

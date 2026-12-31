@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { DB, RequestStatus } from '../db/types.js';
 import type { AuthContext } from '../auth/apiKeys.js';
+import { withTenant } from '../db/tenant.js';
 
 /**
  * Usage ledger writes.
@@ -39,6 +40,7 @@ export interface UsageRecord {
   errorMessage: string | null;
   idempotencyKey: string | null;
   responseBody: unknown | null;
+  redactedCount: number;
 }
 
 export async function recordUsage(db: Kysely<DB>, r: UsageRecord): Promise<string> {
@@ -89,6 +91,7 @@ async function insertRequest(db: Kysely<DB>, r: UsageRecord): Promise<string> {
       trace_id: r.traceId,
       error_code: r.errorCode,
       error_message: r.errorMessage,
+      redacted_count: r.redactedCount,
       idempotency_key: r.idempotencyKey,
       response_body: r.responseBody === null ? null : JSON.stringify(r.responseBody),
     })
@@ -119,13 +122,15 @@ export interface ReplayableRequest {
 export async function findReplay(
   db: Kysely<DB>, orgId: string, key: string,
 ): Promise<ReplayableRequest | null> {
-  const row = await db
+  // The one gateway read that returns stored content, so it goes through
+  // row-level security as well as the org filter.
+  const row = await withTenant(db, orgId, (trx) => trx
     .selectFrom('requests')
     .select(['id', 'status_code', 'response_body', 'model'])
     .where('org_id', '=', orgId)
     .where('idempotency_key', '=', key)
     .where('response_body', 'is not', null)
-    .executeTakeFirst();
+    .executeTakeFirst());
 
   if (row === undefined) return null;
   return {
