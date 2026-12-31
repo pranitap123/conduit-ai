@@ -6,8 +6,12 @@ accounting, tenant-isolated caching, idempotent retries and streaming.
 
 The model is the payload. The infrastructure around it is the product.
 
-**Status: feature-complete, not yet proven in production. The table below is what
-is actually implemented — it is the source of truth, not the prose above.**
+**[Open the dashboard](https://conduit-ai-dashboard-three.vercel.app/)**, hosted on
+Vercel. **Try the demo** and sign-in also need the gateway API on Railway to be up.
+
+**Status: feature-complete. Tested against real Postgres and Redis, but it has not
+carried real customer traffic. The table below is what is actually implemented —
+it is the source of truth, not the prose above.**
 
 ## Implementation status
 
@@ -37,7 +41,8 @@ is actually implemented — it is the source of truth, not the prose above.**
 | Docker image (multi-stage, non-root) | Built | `docker build` runs in CI |
 | CI (typecheck, tests, builds, image) | Built | real Postgres + Redis services |
 | Single-origin production serving | Built | booted and curl-verified |
-| Deployment configuration (`fly.toml`) | Written | **never executed — no live URL** |
+| Hosted deployment (dashboard on Vercel, gateway on Railway) | Configured | rewrites in `apps/dashboard/vercel.json` |
+| Single-container Fly.io configuration (`fly.toml`) | Written | not deployed |
 | Provider failover, streamed and non-streamed | Built | 13 tests over real HTTP |
 | Upstream cancellation on client disconnect | Built | same suite |
 | OpenTelemetry tracing (OTLP/HTTP) | Built | 4 tests + exported to a local OTLP receiver |
