@@ -21,6 +21,7 @@ built dashboard. It needs a Postgres database and a Redis instance.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | OTLP/HTTP base URL. Blank turns tracing off |
 | `OTEL_EXPORTER_OTLP_HEADERS` | no | Credentials for the tracing backend, as `key=value` |
 | `TRACE_SAMPLE_RATIO` | no | 0 to 1, defaults to 1 |
+| `PII_REDACTION` | no | `true` removes emails, card numbers and similar from prompts. ADR-014 |
 
 ### Failover to a second provider
 
@@ -73,19 +74,20 @@ fly secrets set AUTH_SECRET="$(openssl rand -base64 32)"
 fly deploy
 ```
 
-Migrations run at boot, inside a transaction per file, before the server listens.
-For a single-machine deployment that is correct and simple. **With more than one
-machine it becomes a race** — two instances booting together would both try to
-apply the same migration. The transaction makes that safe rather than corrupting
-anything, but the right fix at that point is a release command:
+Migrations run at boot, before the server listens, each in its own transaction.
+A database lock makes instances that boot together take turns.
 
-```toml
-[deploy]
-  release_command = "node apps/gateway/dist/db/migrate.js"
+### The database user must be able to create a role, once
+
+Row-level security uses a role named `conduit_tenant`, which the first boot
+creates. Superusers and users with `CREATEROLE` can. If yours cannot, the boot
+stops with `permission denied to create role`; have an administrator run this
+first, then boot again:
+
+```sql
+CREATE ROLE conduit_tenant NOLOGIN;
+GRANT conduit_tenant TO your_app_user;
 ```
-
-Not enabled now, because a release command on a single machine adds a deploy
-step for no benefit. Recorded so the decision is visible rather than forgotten.
 
 ## Seeding the demo
 

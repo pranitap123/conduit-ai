@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Response as InjectResponse } from 'light-my-request';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../app.js';
 import { closeDb, db } from '../../db/client.js';
 import { connectRedis, createRedis } from '../../lib/redis.js';
@@ -109,5 +109,46 @@ describe('idempotent replay', () => {
     const after = await db.selectFrom('requests').select(db.fn.countAll().as('n'))
       .where('org_id', '=', tenant.orgId).executeTakeFirstOrThrow();
     expect(Number(after.n)).toBe(Number(before.n) + 2);
+  });
+});
+
+describe('requests that leave nothing to replay', () => {
+  const send = (key: string, idem: string, body: object): Promise<InjectResponse> => app.inject({
+    method: 'POST', url: '/v1/chat/completions',
+    headers: { authorization: `Bearer ${key}`, 'idempotency-key': idem },
+    payload: { messages: [{ role: 'user', content: 'hi' }], temperature: 0.5, ...body },
+  });
+  const ledger = (orgId: string) => db.selectFrom('requests')
+    .select(['status', 'cost_known', 'idempotency_key']).where('org_id', '=', orgId)
+    .orderBy('created_at').execute();
+
+  it('records and bills the retry that succeeds after a failure', async () => {
+    const t = await createTenant('idem-fail');
+    const idem = 'fails-then-works';
+    expect((await send(t.apiKey, idem, { model: 'mock-fail-retryable' })).statusCode).toBeGreaterThanOrEqual(500);
+    expect((await send(t.apiKey, idem, { model: 'mock-small' })).statusCode).toBe(200);
+    const replay = await send(t.apiKey, idem, { model: 'mock-small' });
+    expect(replay.headers['x-conduit-idempotent-replay']).toBe('true');
+
+    const rows = await ledger(t.orgId);
+    expect(rows.map((r) => r.status)).toEqual(['UPSTREAM_ERROR', 'SUCCESS']);
+    expect(rows[1]).toMatchObject({ cost_known: true, idempotency_key: idem });
+  });
+
+  it('records every stream, which is never replayed and so is paid for each time', async () => {
+    const t = await createTenant('idem-stream');
+    await send(t.apiKey, 'streamed', { model: 'mock-small', stream: true });
+    await send(t.apiKey, 'streamed', { model: 'mock-small', stream: true });
+    // A stream's row is written just after its last byte has been sent.
+    await vi.waitFor(async () => expect(await ledger(t.orgId)).toHaveLength(2));
+  });
+
+  it('records what a lost race cost, because the provider still charged for it', async () => {
+    const t = await createTenant('idem-race');
+    const sent = await Promise.all(Array.from({ length: 4 }, () => send(t.apiKey, 'race', { model: 'mock-small' })));
+    expect(new Set(sent.map((r) => r.body)).size).toBe(1);
+    const rows = await ledger(t.orgId);
+    expect(rows).toHaveLength(4);
+    expect(rows.filter((r) => r.idempotency_key !== null)).toHaveLength(1);
   });
 });

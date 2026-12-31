@@ -6,8 +6,8 @@ accounting, tenant-isolated caching, idempotent retries and streaming.
 
 The model is the payload. The infrastructure around it is the product.
 
-**Status: in development. Not production-ready. See the table below for what is
-actually implemented — this table is the source of truth, not the prose above.**
+**Status: feature-complete, not yet proven in production. The table below is what
+is actually implemented — it is the source of truth, not the prose above.**
 
 ## Implementation status
 
@@ -15,7 +15,7 @@ actually implemented — this table is the source of truth, not the prose above.
 |---|---|---|
 | Fail-fast env config | Built | boots; throws on missing vars |
 | Structured logging with secret redaction | Built | redact list in `lib/logger.ts` |
-| SQL schema + forward-only migrator | Built | 4 migrations applied to Postgres 16 |
+| SQL schema + forward-only migrator | Built | 6 migrations applied to Postgres 16 |
 | API-key generation, hashing, verification | Built | 10 tests |
 | API-key revocation and expiry | Built | same suite + end-to-end |
 | Cost engine (exact decimal) | Built | 7 tests inc. float-drift proof |
@@ -24,16 +24,16 @@ actually implemented — this table is the source of truth, not the prose above.
 | Tenant-isolated response cache | Built | 9 tests inc. cross-tenant leak |
 | Gateway proxy `/v1/chat/completions` | Built | 14 lifecycle tests |
 | Usage ledger (success **and** failure paths) | Built | same suite |
-| Idempotent replay + concurrent-insert race | Built | 5 tests |
+| Idempotent replay + concurrent-insert race | Built | 8 tests |
 | Mock provider with failure injection | Built | 3 tests |
 | OpenAI-compatible adapter + SSE streaming | Built | 10 tests vs. a real HTTP server |
-| Dashboard session auth (signup / login) | Built | 14 isolation tests |
+| Dashboard session auth (signup / login) | Built | isolation suite |
 | RBAC (OWNER / ADMIN / MEMBER) | Built | same suite |
 | Cross-tenant isolation on every read and write | Built | same suite |
 | Analytics API (overview, timeseries, by-model) | Built | same suite |
 | Request explorer API + keyset pagination | Built | same suite |
 | Synthetic traffic generator | Built | 900+ real requests through the gateway |
-| Dashboard UI (overview, requests, keys, landing) | Built | manual; **no UI tests** |
+| Dashboard UI (traffic, requests, keys, landing) | Built | 5 browser tests on the production build |
 | Docker image (multi-stage, non-root) | Built | `docker build` runs in CI |
 | CI (typecheck, tests, builds, image) | Built | real Postgres + Redis services |
 | Single-origin production serving | Built | booted and curl-verified |
@@ -44,10 +44,13 @@ actually implemented — this table is the source of truth, not the prose above.
 | BullMQ background jobs (retention, late pricing) | Built | 6 tests inc. two workers on one queue |
 | Rate limiting on login and signup | Built | 1 test; fails open by design |
 | Production secret validation (fail-fast) | Built | 23 tests inc. real process boot |
-| PII redaction of prompt content | Not implemented | — |
-| Postgres row-level security | Not implemented (ADR-007 explains) | — |
+| Postgres row-level security on dashboard queries | Built | 4 tests with no tenant filter in the query |
+| Pattern-based PII redaction (opt-in; not names) | Built | 14 tests |
+| Readiness check and Redis-outage behaviour | Built | 3 tests against an unreachable Redis |
+| Sign out everywhere, CSRF guard, CSP | Built | isolation suite + browser tests |
 
-**Test suite: 130 passing**, against a live Postgres and Redis. `npm test`.
+**Test suite: 163 passing**, against a live Postgres and Redis (`npm test`), plus
+5 in a real browser (`npm run build && npm run test:e2e`).
 
 ## Running it
 
@@ -114,6 +117,8 @@ npm test
 - [ADR-010: Provider failover](docs/decisions/ADR-010-provider-failover.md)
 - [ADR-011: OpenTelemetry tracing](docs/decisions/ADR-011-tracing.md)
 - [ADR-012: Background jobs on BullMQ](docs/decisions/ADR-012-background-jobs.md)
+- [ADR-013: Row-level security](docs/decisions/ADR-013-row-level-security.md)
+- [ADR-014: PII redaction](docs/decisions/ADR-014-pii-redaction.md)
 
 ## A note on how this was built
 

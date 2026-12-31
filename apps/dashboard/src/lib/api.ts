@@ -78,7 +78,7 @@ export interface RequestAttempt {
 
 export interface RequestDetail extends RequestRow {
   /** Empty unless the request failed over: one attempt is just the request. */
-  attempts: RequestAttempt[]; trace_id: string | null;
+  attempts: RequestAttempt[]; trace_id: string | null; redacted_count: number;
   error_message: string | null; idempotency_key: string | null;
   api_key_name: string | null; api_key_prefix: string | null;
 }
@@ -96,6 +96,7 @@ export const api = {
   signup: (email: string, password: string, orgName: string) =>
     request<{ ok: true }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, orgName }) }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  logoutEverywhere: () => request<{ ok: true }>('/api/auth/logout-everywhere', { method: 'POST' }),
 
   overview: (hours: number) => request<Overview>(`/api/overview?hours=${hours}`),
   timeseries: (hours: number) => request<Bucket[]>(`/api/timeseries?hours=${hours}`),
@@ -109,7 +110,7 @@ export const api = {
   request: (id: string) => request<RequestDetail>(`/api/requests/${id}`),
 
   keys: () => request<ApiKeyRow[]>('/api/keys'),
-  createKey: (name: string) =>
-    request<ApiKeyRow & { plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name }) }),
+  createKey: (name: string, expiresInDays?: number) =>
+    request<ApiKeyRow & { plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name, expiresInDays }) }),
   revokeKey: (id: string) => request<{ ok: true }>(`/api/keys/${id}/revoke`, { method: 'POST' }),
 };

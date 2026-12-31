@@ -17,6 +17,7 @@ database refuses cross-tenant reads even if the application is wrong. Rejected
 for V1 because it requires `SET LOCAL` of a session variable on every pooled
 connection, and a leaked or unreset variable is a subtle and dangerous failure.
 This is the right V2 upgrade, and the tests already written would validate it.
+**Since added, alongside this model rather than instead of it: ADR-013.**
 
 **The org is never read from the URL or the request body.** It is resolved from
 the session cookie to a `memberships` row on every request. If it came from a
@@ -44,18 +45,25 @@ is genuinely better. Rejected because a Redis outage would then sign everyone
 out of the dashboard — and the dashboard is how you find out Redis is down.
 Short expiry is the compromise.
 
-**Known limitation:** a stolen token is valid until it expires. There is no
-revocation list. Acceptable at this scale; documented rather than hidden.
+**Revocation without a session store.** The token carries when it was issued.
+"Sign out everywhere" sets `users.sessions_revoked_at`, and any session issued
+at or before that moment is refused. It costs nothing extra to check, because
+every request already reads the membership row.
 
 ## Cookie flags
 - `HttpOnly` — JavaScript cannot read it, so an XSS bug cannot steal the session.
-- `SameSite=Lax` — the browser will not attach it to cross-site POSTs, which is
-  the CSRF defence for every state-changing route.
+- `SameSite=Lax` in development, `SameSite=None` in production, so that a
+  dashboard hosted on another site can use the API.
 - `Secure` in production only, so local HTTP development still works.
 
 CORS uses an origin **allowlist** with `credentials: true`. A wildcard origin
 with credentials would let any website make authenticated requests as the user;
 the browser blocks that combination, but the allowlist is the actual control.
+
+**CSRF.** `SameSite=None` means the browser would attach the cookie to a request
+another website makes. So every state-changing route refuses a request whose
+`Sec-Fetch-Site` header says it came from another site, unless its `Origin` is
+the configured dashboard. Browsers set that header and pages cannot forge it.
 
 ## Login does not leak which emails are registered
 Password verification runs against a dummy hash when the user does not exist, so

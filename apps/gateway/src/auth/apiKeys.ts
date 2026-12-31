@@ -110,6 +110,7 @@ export async function authenticateApiKey(
       'api_keys.key_hash as keyHash',
       'api_keys.revoked_at as revokedAt',
       'api_keys.expires_at as expiresAt',
+      'api_keys.last_used_at as lastUsedAt',
       'projects.id as projectId',
       'projects.org_id as orgId',
     ])
@@ -123,6 +124,13 @@ export async function authenticateApiKey(
   if (row.revokedAt !== null) return { ok: false, reason: 'REVOKED' };
   if (row.expiresAt !== null && new Date(row.expiresAt) <= now) {
     return { ok: false, reason: 'EXPIRED' };
+  }
+
+  // Not awaited: a caller should not wait for bookkeeping. At most one write a
+  // minute per key, so a busy key does not become a hot row.
+  if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
+    void db.updateTable('api_keys').set({ last_used_at: now }).where('id', '=', row.apiKeyId)
+      .execute().catch(() => { /* approximate by design; the next request tries again */ });
   }
 
   return {

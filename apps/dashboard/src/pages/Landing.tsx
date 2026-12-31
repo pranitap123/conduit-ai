@@ -10,7 +10,7 @@ export function Landing() {
     <>
       <div className="on-pine min-h-dvh flex flex-col">
         <header className="flex items-center justify-between px-5 sm:px-10 pt-5">
-          <Link to="/" className="flex items-center gap-2.5 h-11"><Mark /><span className="sign text-[24px] pt-1">Conduit</span></Link>
+          <Link to="/" aria-label="Conduit" className="flex items-center gap-2.5 h-11"><Mark /><span className="sign text-[24px] pt-1 max-[380px]:hidden">Conduit</span></Link>
           <nav className="flex items-center gap-4 sm:gap-6">
             <Link to="/login" className="font-bold whitespace-nowrap underline-offset-4 hover:underline">Sign in</Link>
             <Link to="/signup" className={`${buttonClass('primary')} max-sm:px-3.5!`}>Create a gateway</Link>

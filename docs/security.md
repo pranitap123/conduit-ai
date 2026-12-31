@@ -9,6 +9,9 @@ plaintext is shown once at creation and is unrecoverable afterwards. Comparison
 is constant-time. Revocation takes effect on the next request. ADR-003 explains
 why the digest is SHA-256 rather than argon2.
 
+A key can be given an expiry when it is created, and the dashboard shows when
+each was last used, so an unused one can be found and revoked.
+
 **Not implemented:** automatic rotation, scoped permissions per key, IP
 allowlisting.
 
@@ -20,9 +23,10 @@ inside the `UPDATE` statement rather than a prior `SELECT`. Cache keys are
 namespaced by org before anything else. Fourteen tests cover this. ADR-005,
 ADR-007.
 
-**Not implemented:** Postgres row-level security. It would make the database
-refuse cross-tenant reads even if the application were wrong, and is the
-strongest available upgrade. ADR-007 says why it is deferred.
+Behind all of that, Postgres row-level security. Dashboard queries run as a role
+that can see one org, so the database refuses cross-tenant rows even if the
+application is wrong. Tests run queries with no tenant filter at all to prove
+it. ADR-013 says what it does not cover.
 
 ## Threat: a deployed placeholder signing secret
 Session cookies are HMAC-signed with `AUTH_SECRET`. A publicly known value there
@@ -42,11 +46,13 @@ reports.
 
 ## Threat: session theft
 Session tokens are HMAC-SHA256 over `userId.expiry`, in an `HttpOnly`,
-`SameSite=Lax` cookie, `Secure` in production. HttpOnly means an XSS bug cannot
-read the cookie; SameSite=Lax is the CSRF defence for state-changing routes.
+`Secure` cookie. HttpOnly means an XSS bug cannot read it. In production it is
+`SameSite=None`, so a dashboard on another site can use it; the CSRF defence is
+that state-changing routes refuse requests the browser marks as coming from
+another site, other than the configured dashboard. ADR-007.
 
-**Known limitation:** sessions are stateless, so a stolen token is valid until
-it expires (12 hours). There is no revocation list.
+"Sign out everywhere" ends every session for a user at once. Otherwise a session
+lasts 12 hours.
 
 ## Threat: credential stuffing and user enumeration
 Passwords use scrypt. Login runs the hash against a dummy value when the user
@@ -74,9 +80,8 @@ were ever exposed without a proxy in front of it.
 timeout, per-key rate limiting evaluated atomically in Redis, connection pool
 capped at 20. Query `limit` is clamped to 200 regardless of what is requested.
 
-**Known gap:** if Redis is unreachable, the limiter throws and the request
-becomes a 500. Whether the gateway should fail open or closed is an unmade
-product decision, recorded in ADR-004 rather than defaulted silently.
+If Redis is unreachable the gateway refuses with 503 rather than serve unlimited
+traffic, and records the refusal. ADR-004.
 
 ## Threat: secrets in logs
 Pino redacts `authorization`, `x-api-key`, `apiKey` and `providerApiKey`.
@@ -94,8 +99,14 @@ A background job erases the stored response and its key after
 Traces sent to an OpenTelemetry backend never contain prompts, responses, API
 keys or upstream error text. ADR-011.
 
-**Not implemented:** PII redaction of prompt content. Nothing in this repo
-claims it.
+## Threat: personal details reaching a model provider
+Optional, off by default: `PII_REDACTION=true` replaces email addresses, card
+numbers, IBANs, US social security numbers and phone numbers before a prompt
+reaches the cache or a provider. The ledger records how many, never what.
+
+**Known limitation:** it matches patterns. Names, postal addresses and unusual
+formats get through. It reduces exposure and is not a compliance control.
+ADR-014.
 
 ## Threat: prompt injection
 Out of scope by design. The gateway does not interpret prompt content; it
@@ -103,6 +114,9 @@ forwards bytes and counts tokens. Injection is a risk for the application on
 either side of it, not for the meter in between.
 
 ## Transport and headers
-`@fastify/helmet` sets the standard headers. CSP is disabled for the API and not
-yet configured for the dashboard — a real gap for a page that renders
-user-supplied strings, mitigated by React escaping all of them.
+`@fastify/helmet` sets the standard headers, with a content security policy that
+allows only this origin: no third-party scripts, no inline script, no framing.
+The dashboard's fonts are self-hosted so that it needs no exceptions.
+
+**Known gap:** a dashboard served by another host, such as Vercel, gets that
+host's headers instead of these.

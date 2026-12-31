@@ -59,3 +59,9 @@ Collapsing any of these into `0.00` makes an unknown cost look free.
 `UNIQUE (org_id, idempotency_key)` would permit unlimited NULL rows anyway
 (NULLs are distinct in Postgres) while still indexing every one of them.
 Scoped to org because two tenants may legitimately choose the same key string.
+
+Only a row that can be **replayed** keeps its key. A failure or a stream leaves
+nothing to replay, so its row is stored without one, and the retry that later
+succeeds is recorded and billed like any other request. When two identical
+requests race, both reached the provider: the loser returns the winner's answer,
+and its own cost is still recorded, without the key.

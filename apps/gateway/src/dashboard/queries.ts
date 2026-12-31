@@ -5,8 +5,9 @@ import type { DB } from '../db/types.js';
 /**
  * Every function here takes `orgId` as its FIRST argument and applies it as a
  * WHERE clause. There is no query in this file that can be called without a
- * tenant. That is the isolation model: not a middleware someone can forget to
- * register, but a parameter the type system requires.
+ * tenant: not a middleware someone can forget to register, but a parameter the
+ * type system requires. The routes also run them inside `withTenant`, so the
+ * database would refuse the rows even if a clause here were wrong. ADR-013.
  */
 
 export interface Overview {
@@ -193,6 +194,22 @@ export async function trafficRoutes(
   return routes;
 }
 
+/**
+ * Time alone is not a cursor: rows can share a timestamp, and a JavaScript Date
+ * drops the microseconds Postgres keeps. Either would skip rows between pages.
+ */
+export interface Cursor { at: string; id: string }
+
+export function parseCursor(raw: string): Cursor | null {
+  const [at, id, ...rest] = raw.split('_');
+  const valid = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(at ?? '')
+    && !Number.isNaN(Date.parse(at!)) && isUuid(id ?? '') && rest.length === 0;
+  return valid ? { at: at!, id: id! } : null;
+}
+
+export const isUuid = (s: string): boolean =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);
+
 export interface RequestFilters {
   status?: string;
   model?: string;
@@ -200,8 +217,8 @@ export interface RequestFilters {
   cacheHit?: boolean;
   projectId?: string;
   limit: number;
-  /** Keyset cursor: ISO timestamp of the last row on the previous page. */
-  before?: string;
+  /** Keyset cursor: the last row of the previous page. */
+  before?: Cursor;
 }
 
 export async function listRequests(
@@ -218,21 +235,30 @@ export async function listRequests(
       'requests.total_tokens', 'requests.cost_usd', 'requests.cost_known',
       'requests.cache_hit', 'requests.streamed', 'requests.retry_count',
       'requests.error_code', 'requests.project_id', 'projects.name as project_name',
+      sql<string>`to_char(requests.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('at'),
     ])
     // Keyset pagination, not OFFSET: OFFSET makes the database walk and discard
     // every skipped row, so page 500 costs 500 pages of work. This uses the
     // (org_id, created_at DESC) index directly and is O(page size) at any depth.
     .orderBy('requests.created_at', 'desc')
-    .limit(Math.min(f.limit, 200));
+    .orderBy('requests.id', 'desc')
+    .limit(f.limit);
 
-  if (f.before !== undefined) q = q.where('requests.created_at', '<', new Date(f.before));
+  if (f.before !== undefined) {
+    q = q.where(sql<boolean>`(requests.created_at, requests.id) < (${f.before.at}::timestamptz, ${f.before.id}::uuid)`);
+  }
   if (f.status !== undefined) q = q.where('requests.status', '=', f.status as never);
   if (f.model !== undefined) q = q.where('requests.model', '=', f.model);
   if (f.provider !== undefined) q = q.where('requests.provider', '=', f.provider);
   if (f.cacheHit !== undefined) q = q.where('requests.cache_hit', '=', f.cacheHit);
   if (f.projectId !== undefined) q = q.where('requests.project_id', '=', f.projectId);
 
-  return q.execute();
+  const rows = await q.execute();
+  const last = rows.at(-1);
+  return {
+    data: rows.map(({ at: _, ...row }) => row),
+    nextCursor: last === undefined || rows.length < f.limit ? null : `${last.at}_${last.id}`,
+  };
 }
 
 export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
@@ -249,7 +275,7 @@ export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
       'requests.total_tokens', 'requests.cost_usd', 'requests.cost_known',
       'requests.cache_hit', 'requests.streamed', 'requests.retry_count',
       'requests.error_code', 'requests.error_message', 'requests.idempotency_key',
-      'requests.trace_id',
+      'requests.trace_id', 'requests.redacted_count',
       'projects.name as project_name',
       'api_keys.name as api_key_name', 'api_keys.prefix as api_key_prefix',
     ])

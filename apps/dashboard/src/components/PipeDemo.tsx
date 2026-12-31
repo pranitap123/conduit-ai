@@ -256,7 +256,7 @@ export function PipeDemo() {
 
       <div className="px-5 sm:px-10 py-5 flex flex-col lg:flex-row lg:items-center gap-x-10 gap-y-3 bg-surface">
         <p className="font-bold text-[18px] lg:flex-1 min-h-[1.5em]" role="status">{status}</p>
-        <dl className="flex gap-7 sm:gap-9 num">
+        <dl className="flex gap-4 sm:gap-9 num">
           <Count label="answered" value={tally.answered} />
           <Count label="rerouted" value={tally.rerouted} />
           <Count label="failed" value={tally.failed} />
@@ -285,7 +285,7 @@ function Flange({ at: [x, y], vertical, colour }: { at: Point; vertical: boolean
 function Count({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex items-baseline gap-2">
-      <dd className="sign text-[26px] min-w-[1.2em] text-right">{value}</dd>
+      <dd className="sign text-[26px] sm:min-w-[1.2em] sm:text-right">{value}</dd>
       <dt className="text-ink-soft">{label}</dt>
     </div>
   );
