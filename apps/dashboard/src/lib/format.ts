@@ -40,6 +40,15 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+export function formatDay(iso: string): string {
+  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** To the minute, for facts nobody needs to the second. */
+export function formatWhen(iso: string): string {
+  return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
 export const STATUS_TONE: Record<string, 'ok' | 'warn' | 'bad'> = {
   SUCCESS: 'ok',
   RATE_LIMITED: 'warn',

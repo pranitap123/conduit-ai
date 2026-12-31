@@ -66,7 +66,7 @@ defeats the product.
 | `dashboard/` | Session auth, RBAC, tenant-scoped analytics queries |
 | `jobs/` | BullMQ worker: idempotency retention, late pricing |
 | `lib/` | Logger, Redis client, tracing |
-| `demo/` | Synthetic traffic generator |
+| `demo/` | The view-only demo account and its traffic |
 | `routes/static.ts` | Serves the built dashboard in production |
 
 Modular monolith, one process. ADR-001 explains why, and what it costs.

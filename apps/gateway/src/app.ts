@@ -25,6 +25,8 @@ export interface AppDeps {
   secureCookies?: boolean;
   /** Absolute path to the built dashboard. Omit to run API-only. */
   staticRoot?: string;
+  /** Let visitors into the demo organization without signing up. */
+  demoAccount?: boolean;
   /** Trust X-Forwarded-For. Only safe behind a proxy that sets it. */
   trustProxy?: boolean;
 }
@@ -83,6 +85,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     authSecret: deps.authSecret ?? 'dev-only-insecure-secret',
     secureCookies: deps.secureCookies ?? false,
     dashboardOrigin: corsOrigin,
+    demoAccount: deps.demoAccount ?? false,
   });
   await app.register(gatewayRoutes, {
     db: deps.db,

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type ApiKeyRow } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatCost, formatDay, formatWhen } from '../lib/format';
+import { canManageKeys, useMe } from '../lib/me';
 import { Button, Empty, ErrorState, Field, inputClass, Loading } from '../components/primitives';
 
 export function Keys() {
+  const me = useMe();
+  const mayManage = canManageKeys(me);
   const [keys, setKeys] = useState<ApiKeyRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -34,13 +37,23 @@ export function Keys() {
 
   const active = keys?.filter((k) => !isEnded(k)) ?? [];
   const ended = keys?.filter(isEnded) ?? [];
+  const sent = keys?.reduce((n, k) => n + k.usage.requests, 0) ?? 0;
+  const most = Math.max(1, ...(keys ?? []).map((k) => k.usage.requests));
+  const row = (k: ApiKeyRow) => <KeyRow key={k.id} k={k} most={most} mayRevoke={mayManage} onRevoked={load} />;
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-5">
         <h1 className="sign text-[clamp(2.25rem,4.9vw,4.25rem)]">Keys</h1>
-        {!creating && secret === null && keys !== null && keys.length > 0 && <Button variant="primary" onClick={() => setCreating(true)}>Create a key</Button>}
+        {mayManage && !creating && secret === null && keys !== null && keys.length > 0 && <Button variant="primary" onClick={() => setCreating(true)}>Create a key</Button>}
       </div>
+
+      {active.length > 0 && (
+        <p className="mt-6 text-[18px] text-ink-soft num">
+          {active.length === 1 ? 'One working key.' : `${active.length} working keys.`}{' '}
+          {sent === 0 ? 'Nothing sent in the last 30 days.' : <>Together your keys sent <b className="text-ink">{sent.toLocaleString()} {sent === 1 ? 'request' : 'requests'}</b> in the last 30 days.</>}
+        </p>
+      )}
 
       {creating && (
         <form className="mt-8 p-6 sm:p-8 rounded-xl bg-surface max-w-xl" onSubmit={(e) => { e.preventDefault(); void create(); }}>
@@ -70,20 +83,20 @@ export function Keys() {
           : keys === null ? <Loading rows={4} />
           : keys.length === 0 && !creating ? (
             <Empty title="No keys yet" body="Your app sends a key with each request, so Conduit knows whose traffic it is."
-              action={<Button variant="primary" onClick={() => setCreating(true)}>Create a key</Button>} />
+              {...(mayManage ? { action: <Button variant="primary" onClick={() => setCreating(true)}>Create a key</Button> } : {})} />
           ) : (
             <>
-              <ul>{active.map((k) => <KeyRow key={k.id} k={k} onRevoked={load} />)}</ul>
+              <ul>{active.map(row)}</ul>
               {ended.length > 0 && (
                 <section className="mt-14">
                   <h2 className="sign text-[24px] mb-4">No longer working</h2>
-                  <ul className="text-ink-soft">{ended.map((k) => <KeyRow key={k.id} k={k} onRevoked={load} />)}</ul>
+                  <ul className="text-ink-soft">{ended.map(row)}</ul>
                 </section>
               )}
             </>
           )}
       </div>
-      <SignOutEverywhere />
+      {me !== null && !me.demo && <SignOutEverywhere />}
     </div>
   );
 }
@@ -92,9 +105,9 @@ const isEnded = (k: ApiKeyRow): boolean =>
   k.revoked_at !== null || (k.expires_at !== null && Date.parse(k.expires_at) <= Date.now());
 
 function keyHistory(k: ApiKeyRow): string {
-  if (k.revoked_at !== null) return `Revoked ${formatDateTime(k.revoked_at)}`;
-  if (k.expires_at !== null) return `${isEnded(k) ? 'Expired' : 'Expires'} ${formatDateTime(k.expires_at)}`;
-  return `Created ${formatDateTime(k.created_at)}`;
+  if (k.revoked_at !== null) return `Revoked ${formatDay(k.revoked_at)}`;
+  if (k.expires_at !== null) return `${isEnded(k) ? 'Expired' : 'Expires'} ${formatDay(k.expires_at)}`;
+  return `Created ${formatDay(k.created_at)}`;
 }
 
 function SignOutEverywhere() {
@@ -115,7 +128,8 @@ function SignOutEverywhere() {
   );
 }
 
-function KeyRow({ k, onRevoked }: { k: ApiKeyRow; onRevoked: () => void }) {
+function KeyRow({ k, most, mayRevoke, onRevoked }: { k: ApiKeyRow; most: number; mayRevoke: boolean; onRevoked: () => void }) {
+  const { requests, costUsd, unpriced } = k.usage;
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,23 +138,32 @@ function KeyRow({ k, onRevoked }: { k: ApiKeyRow; onRevoked: () => void }) {
   };
 
   return (
-    <li className="border-t border-rule py-4 flex flex-wrap items-center gap-x-8 gap-y-3 min-h-[76px]">
-      <div className="flex-1 basis-64 min-w-0">
-        <p className="font-bold text-[18px] truncate">{k.name}</p>
-        <p className="code text-[14px] text-ink-soft">tg_live_{k.prefix}…{k.last4}</p>
+    <li className={`border-t border-rule py-6 grid gap-x-12 gap-y-5 items-center ${mayRevoke ? 'md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_5.5rem]' : 'md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)]'}`}>
+      <div className="min-w-0">
+        <p className="sign text-[24px] leading-tight! truncate">{k.name}</p>
+        <p className="mt-1 text-[15px] text-ink-soft">{k.project_name} <span className="code text-[14px] ml-2">tg_live_{k.prefix.slice(0, 4)}…{k.last4}</span></p>
+        <p className="mt-1 text-[15px] text-ink-soft num">
+          {k.last_used_at === null ? 'Never used' : `Last used ${formatWhen(k.last_used_at)}`}. {keyHistory(k)}.
+        </p>
       </div>
-      <p className="text-ink-soft num basis-56 sm:text-right">
-        {keyHistory(k)}
-        <span className="block text-[14px]">{k.last_used_at === null ? 'Never used' : `Last used ${formatDateTime(k.last_used_at)}`}</span>
-      </p>
-      {!isEnded(k) && (asking ? (
-        <div className="flex flex-wrap items-center gap-3" role="group" aria-label={`Revoke ${k.name}`}>
+      <div className="num">
+        <div className="flex items-baseline justify-between gap-4">
+          <span className="text-ink-soft"><b className="text-[20px] text-ink">{requests.toLocaleString()}</b> {requests === 1 ? 'request' : 'requests'}</span>
+          <span className="text-ink-soft"><b className="text-[20px] text-ink">{unpriced > 0 && unpriced === requests ? 'Not known' : formatCost(costUsd)}</b> spent</span>
+        </div>
+        <div className="mt-2 h-5 rounded-full bg-surface overflow-hidden" aria-hidden="true">
+          {requests > 0 && <div className="h-full min-w-5 rounded-full bg-primary" style={{ width: `${(requests / most) * 100}%` }} />}
+        </div>
+        {unpriced > 0 && unpriced < requests && <p className="mt-1.5 text-[14px] text-ink-soft">Leaves out {unpriced.toLocaleString()} whose cost isn’t known.</p>}
+      </div>
+      {!isEnded(k) && mayRevoke && (asking ? (
+        <div className="flex flex-wrap items-center gap-3 md:col-span-3" role="group" aria-label={`Revoke ${k.name}`}>
           <span className="font-semibold">Apps using it stop working now.</span>
           <Button variant="danger" onClick={() => void revoke()}>Revoke key</Button>
           <Button onClick={() => setAsking(false)}>Keep it</Button>
         </div>
-      ) : <Button onClick={() => setAsking(true)}>Revoke</Button>)}
-      {error !== null && <p role="alert" className="w-full text-failed-ink font-semibold">{error}</p>}
+      ) : <div><Button onClick={() => setAsking(true)}>Revoke</Button></div>)}
+      {error !== null && <p role="alert" className="md:col-span-3 text-failed-ink font-semibold">{error}</p>}
     </li>
   );
 }

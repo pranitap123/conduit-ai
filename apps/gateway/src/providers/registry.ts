@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { DemoProvider } from './demo.js';
 import { MockProvider } from './mock.js';
 import { OpenAIProvider } from './openai.js';
 import type { LLMProvider } from './types.js';
@@ -19,6 +20,9 @@ const FACTORIES: Record<string, Factory> = {
   mock: () => new MockProvider(),
   // A second mock, so failover is demonstrable with no credentials.
   'mock-standby': () => new MockProvider('mock-standby'),
+  // The public demo account's provider, and the standby that covers for it.
+  'demo-cloud': () => new DemoProvider('demo-cloud', 0.07),
+  'demo-cloud-standby': () => new DemoProvider('demo-cloud-standby', 0.2),
   openai: () =>
     env.openaiApiKey === null
       ? null // configured but no credential: skip rather than fail at request time
@@ -40,7 +44,9 @@ export class ProviderRegistry {
   private readonly providers: LLMProvider[];
 
   /** Accepts names, or instances so tests can script a provider's failures. */
-  constructor(enabled: Array<string | LLMProvider> = [...env.enabledProviders]) {
+  constructor(enabled: Array<string | LLMProvider> = [
+    ...env.enabledProviders, ...(env.demoAccount ? ['demo-cloud', 'demo-cloud-standby'] : []),
+  ]) {
     this.providers = enabled
       .map((p) => (typeof p === 'string' ? FACTORIES[p]?.() ?? null : p))
       .filter((p): p is LLMProvider => p !== null);

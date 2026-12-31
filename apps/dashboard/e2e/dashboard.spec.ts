@@ -14,7 +14,7 @@ async function signUp(page: Page): Promise<void> {
   await page.getByLabel('Organization').fill('Acme');
   await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`);
   await page.getByLabel('Password').fill('a-long-enough-password');
-  await page.getByRole('button', { name: 'Create a gateway' }).click();
+  await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL('/app');
 }
 
@@ -69,6 +69,7 @@ test('a new user creates a key, sends traffic, sees where it went, and revokes t
   await page.keyboard.press('Escape');
 
   await page.getByRole('link', { name: 'Keys' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Checkout' })).toContainText('3 requests');
   await page.getByRole('button', { name: 'Revoke' }).click();
   await page.getByRole('button', { name: 'Revoke key' }).click();
   await expect(page.getByRole('heading', { name: 'No longer working' })).toBeVisible();
@@ -87,15 +88,41 @@ test('signing out everywhere ends other sessions and returns to sign in', async 
   await expect(other).toHaveURL('/login');
 });
 
+test('a visitor looks around the demo without signing up, and cannot change it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', /github\.com/);
+  await page.getByRole('img', { name: /Traffic page/ }).scrollIntoViewIfNeeded();
+  await expect.poll(() => page.getByRole('img', { name: /Traffic page/ })
+    .evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await expect(page).toHaveURL('/app');
+  await expect(page.getByRole('complementary', { name: 'About this demo' })).toContainText('view-only');
+
+  await page.getByRole('link', { name: 'Keys' }).click();
+  await expect(page.getByText('Checkout service')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Create|Revoke|everywhere/ })).toHaveCount(0);
+  // Not only hidden: refused.
+  expect((await page.request.post('/api/keys', { data: { name: 'mine' } })).status()).toBe(403);
+
+  await page.getByRole('button', { name: 'Leave demo' }).click();
+  await expect(page).toHaveURL('/');
+});
+
 for (const theme of ['dark', 'light']) {
   test(`no page scrolls sideways on a phone (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.addInitScript((t) => localStorage.setItem('conduit-theme', t), theme);
     await signUp(page);
-    for (const path of ['/', '/login', '/app', '/app/requests', '/app/keys']) {
+    const check = async (path: string): Promise<void> => {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBe(0);
-    }
+    };
+    for (const path of ['/', '/login', '/app', '/app/requests', '/app/keys']) await check(path);
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Try the demo' }).click();
+    await expect(page).toHaveURL('/app');
+    for (const path of ['/app', '/app/requests', '/app/keys']) await check(path);
   });
 }

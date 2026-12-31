@@ -71,7 +71,7 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   supports(model: string): boolean {
-    if (model.startsWith('mock')) return false;
+    if (/^(mock|demo)-/.test(model) || model === 'mock') return false;
     return this.models.length === 0 ? true : this.models.includes(model);
   }
 

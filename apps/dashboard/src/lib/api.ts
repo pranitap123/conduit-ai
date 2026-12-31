@@ -40,7 +40,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
-export interface Me { email: string; org: { id: string; name: string }; role: string }
+export interface Me { email: string; org: { id: string; name: string }; role: string; demo: boolean }
 
 export interface Overview {
   requests: number; errors: number; cacheHits: number; totalTokens: number;
@@ -87,6 +87,8 @@ export interface ApiKeyRow {
   id: string; name: string; prefix: string; last4: string; created_at: string;
   revoked_at: string | null; expires_at: string | null; last_used_at: string | null;
   project_name: string;
+  /** The last 30 days. */
+  usage: { requests: number; costUsd: string; unpriced: number };
 }
 
 export const api = {
@@ -95,6 +97,7 @@ export const api = {
     request<{ ok: true }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   signup: (email: string, password: string, orgName: string) =>
     request<{ ok: true }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, orgName }) }),
+  demo: () => request<{ ok: true }>('/api/auth/demo', { method: 'POST' }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
   logoutEverywhere: () => request<{ ok: true }>('/api/auth/logout-everywhere', { method: 'POST' }),
 
@@ -111,6 +114,6 @@ export const api = {
 
   keys: () => request<ApiKeyRow[]>('/api/keys'),
   createKey: (name: string, expiresInDays?: number) =>
-    request<ApiKeyRow & { plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name, expiresInDays }) }),
+    request<{ plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name, expiresInDays }) }),
   revokeKey: (id: string) => request<{ ok: true }>(`/api/keys/${id}/revoke`, { method: 'POST' }),
 };

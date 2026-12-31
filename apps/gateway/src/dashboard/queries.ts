@@ -155,6 +155,28 @@ export async function byModel(
   }));
 }
 
+export interface KeyUsage { requests: number; costUsd: string; unpriced: number }
+
+/** What each key sent and spent in the last 30 days. Keys that sent nothing are absent. */
+export async function keyUsage(db: Kysely<DB>, orgId: string): Promise<Map<string, KeyUsage>> {
+  const rows = await db
+    .selectFrom('requests')
+    .where('org_id', '=', orgId)
+    .where('created_at', '>=', new Date(Date.now() - 30 * 86_400_000))
+    .where('api_key_id', 'is not', null)
+    .groupBy('api_key_id')
+    .select([
+      'api_key_id',
+      sql<string>`count(*)`.as('requests'),
+      sql<string>`coalesce(sum(cost_usd) filter (where cost_known), 0)`.as('cost_usd'),
+      sql<string>`count(*) filter (where not cost_known)`.as('unpriced'),
+    ])
+    .execute();
+  return new Map(rows.map((r) => [r.api_key_id!, {
+    requests: Number(r.requests), costUsd: String(r.cost_usd), unpriced: Number(r.unpriced),
+  }]));
+}
+
 export interface TrafficRoutes {
   cached: number;
   /** Answered upstream, by the provider that answered. */

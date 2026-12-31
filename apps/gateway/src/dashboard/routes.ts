@@ -10,7 +10,7 @@ import type { DB } from '../db/types.js';
 import { apiError } from '../gateway/errors.js';
 import { signSession, verifySession } from './sessions.js';
 import {
-  byModel, getRequest, isUuid, listRequests, overview, parseCursor, timeseries, trafficRoutes,
+  byModel, getRequest, isUuid, keyUsage, listRequests, overview, parseCursor, timeseries, trafficRoutes,
 } from './queries.js';
 
 export interface DashboardDeps {
@@ -20,9 +20,11 @@ export interface DashboardDeps {
   secureCookies: boolean;
   /** The one other site allowed to make changes on a user's behalf. */
   dashboardOrigin: string;
+  /** Offer the public demo organization. */
+  demoAccount: boolean;
 }
 
-interface SessionUser { userId: string; orgId: string; role: string }
+interface SessionUser { userId: string; orgId: string; role: string; demo: boolean }
 
 declare module 'fastify' {
   interface FastifyRequest { session?: SessionUser }
@@ -105,7 +107,8 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     const membership = await deps.db
       .selectFrom('memberships')
       .innerJoin('users', 'users.id', 'memberships.user_id')
-      .select(['org_id', 'role', 'users.sessions_revoked_at'])
+      .innerJoin('organizations', 'organizations.id', 'memberships.org_id')
+      .select(['org_id', 'role', 'users.sessions_revoked_at', 'organizations.is_demo'])
       .where('user_id', '=', session.userId)
       .executeTakeFirst();
 
@@ -117,7 +120,16 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
       await reply.code(401).send(apiError('authentication_error', 'Not signed in', req.id));
       return false;
     }
-    req.session = { userId: session.userId, orgId: membership.org_id, role: membership.role };
+    // Refused here rather than in each route, so that a route added later cannot
+    // forget. Everyone in the demo shares one account: one visitor's change, even
+    // signing out everywhere, would happen to all of them.
+    if (membership.is_demo && req.method !== 'GET' && req.method !== 'HEAD') {
+      await reply.code(403).send(apiError('permission_error', 'The demo is view-only', req.id));
+      return false;
+    }
+    req.session = {
+      userId: session.userId, orgId: membership.org_id, role: membership.role, demo: membership.is_demo,
+    };
     return true;
   };
 
@@ -185,6 +197,20 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     return reply.send({ ok: true });
   });
 
+  /** Signs a visitor in to the demo organization, where nothing can be changed. */
+  app.post('/api/auth/demo', async (req, reply) => {
+    if (!await limitAuth(req, reply)) return reply;
+    const visitor = !deps.demoAccount ? undefined : await deps.db.selectFrom('memberships')
+      .innerJoin('organizations', 'organizations.id', 'memberships.org_id')
+      .select('memberships.user_id')
+      .where('organizations.is_demo', '=', true).executeTakeFirst();
+    if (visitor === undefined) {
+      return reply.code(404).send(apiError('not_found', 'The demo isn’t running here', req.id));
+    }
+    setSessionCookie(reply, signSession(visitor.user_id, deps.authSecret), deps.secureCookies);
+    return reply.send({ ok: true });
+  });
+
   app.post('/api/auth/logout', async (_req, reply) => {
     clearSessionCookie(reply, deps.secureCookies);
     return reply.send({ ok: true });
@@ -206,7 +232,7 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
       .where('id', '=', orgId).executeTakeFirstOrThrow());
     const user = await deps.db.selectFrom('users').select('email')
       .where('id', '=', s.userId).executeTakeFirstOrThrow();
-    return reply.send({ email: user.email, org, role: s.role });
+    return reply.send({ email: user.email, org, role: s.role, demo: s.demo });
   });
 
   // ------------------------------------------------------------- analytics
@@ -271,7 +297,7 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
 
   app.get('/api/keys', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    const rows = await asTenant(req, (trx, orgId) => trx.selectFrom('api_keys')
+    const [rows, usage] = await asTenant(req, async (trx, orgId) => [await trx.selectFrom('api_keys')
       .innerJoin('projects', 'projects.id', 'api_keys.project_id')
       .where('projects.org_id', '=', orgId)  // tenant predicate
       .select([
@@ -280,9 +306,9 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
         'api_keys.last_used_at', 'projects.name as project_name',
       ])
       .orderBy('api_keys.created_at', 'desc')
-      .execute());
+      .execute(), await keyUsage(trx, orgId)] as const);
     // key_hash is never selected, and the tenant role has no right to read it.
-    return reply.send(rows);
+    return reply.send(rows.map((k) => ({ ...k, usage: usage.get(k.id) ?? { requests: 0, costUsd: '0', unpriced: 0 } })));
   });
 
   app.post('/api/keys', async (req, reply) => {

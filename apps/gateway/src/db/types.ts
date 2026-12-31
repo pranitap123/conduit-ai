@@ -16,6 +16,7 @@ export interface OrganizationsTable {
   name: string;
   slug: string;
   created_at: DefaultedTimestamp;
+  is_demo: Generated<boolean>;
 }
 
 export interface UsersTable {

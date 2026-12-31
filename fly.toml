@@ -19,6 +19,7 @@ primary_region = "sin"          # closest region to the operator
   NODE_ENV = "production"
   PORT = "3000"
   ENABLED_PROVIDERS = "mock,mock-standby"
+  DEMO_ACCOUNT = "true"
   STATIC_ROOT = "/app/apps/dashboard/dist"
 
 [http_service]

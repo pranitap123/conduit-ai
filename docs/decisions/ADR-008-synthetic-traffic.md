@@ -27,20 +27,11 @@ other claim in the repo becomes suspect.
 Same objection, worse.
 
 ## What is genuinely synthetic, and labelled as such
-1. **The mock provider's responses.** It is a mock; that is its purpose.
-2. **Mock model pricing** (`0.15`/`0.60` and `3.00`/`15.00` per Mtok). Invented,
-   because the models are invented. **No real provider pricing ships in this
-   repo** — an operator configures those from the provider's own pricing page.
-   A wrong number committed here would silently produce a wrong bill.
-3. **The prompt pool** — six realistic prompts, repeated so temperature-0
-   requests genuinely collide in the cache.
+Replaced by the demo account: see ADR-015. The rule above still holds. The
+provider, its replies, its prices and its failures are invented, and every one of
+their names starts with `demo`.
 
-## Traffic mix
-Weighted to exercise every state the dashboard can render: successes, a
-retryable 503, a permanent 400, an unpriced model, streamed requests, and enough
-concurrency to trip the rate limiter. About a third of requests use
-temperature 0 so cache-hit rate is meaningful rather than zero.
-
-Mock latency is randomised around a per-model base so p50 and p95 differ; a
-constant latency would make the percentile chart a flat line and hide whether
-the percentile query is even correct.
+One thing about the ledger is adjusted. The first batch is sent in under a
+minute, which would draw a single bar, so its rows are then spread over the
+previous day. What each request was, how long it took and what it cost are left
+as they were recorded. Only the demo organization can be touched.

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Bucket, type ModelRow, type Overview as OverviewData, type TrafficRoutes } from '../lib/api';
 import { formatCost, formatCount, formatMs, formatPercent } from '../lib/format';
 import { buttonClass, Empty, ErrorState, Loading } from '../components/primitives';
+import { canManageKeys, useMe } from '../lib/me';
 import { FlowMap } from '../components/FlowMap';
 import { RangePicker } from '../components/RangePicker';
 import { RANGES } from '../lib/ranges';
@@ -11,6 +12,7 @@ import { TrafficChart } from '../components/TrafficChart';
 interface Data { hours: number; o: OverviewData; t: Bucket[]; m: ModelRow[]; r: TrafficRoutes }
 
 export function Overview() {
+  const mayCreate = canManageKeys(useMe());
   const [hours, setHours] = useState(24);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +52,9 @@ export function Overview() {
 
       {o.requests === 0 ? (
         <Empty
-          title="Nothing in the pipe yet" body="Create a key and send a request. It will show up here within 15 seconds."
-          action={<Link to="/app/keys" className={buttonClass('primary')}>Create a key</Link>}
+          title="Nothing in the pipe yet"
+          body={mayCreate ? 'Create a key and send a request. It will show up here within 15 seconds.' : 'Requests show up here within 15 seconds of being sent.'}
+          {...(mayCreate ? { action: <Link to="/app/keys" className={buttonClass('primary')}>Create a key</Link> } : {})}
         />
       ) : (
         <>

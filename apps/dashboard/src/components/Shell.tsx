@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { api, ApiError, type Me } from '../lib/api';
+import { MeContext } from '../lib/me';
 import { applyTheme, savedTheme } from '../lib/theme';
 import { Mark } from './Mark';
 
@@ -25,7 +26,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const signOut = async (): Promise<void> => {
     try { await api.logout(); } catch { /* the session is already gone */ }
-    navigate('/login');
+    navigate(me?.demo === true ? '/' : '/login');
   };
 
   const quiet = 'h-11 text-[15px] text-ink-soft hover:text-ink underline-offset-4 hover:underline';
@@ -53,10 +54,19 @@ export function Shell({ children }: { children: ReactNode }) {
           <button type="button" className={quiet} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? 'Light' : 'Dark'}<span className="hidden sm:inline"> theme</span>
           </button>
-          <button type="button" className={quiet} onClick={() => void signOut()}>Sign out</button>
+          <button type="button" className={quiet} onClick={() => void signOut()}>{me?.demo === true ? 'Leave demo' : 'Sign out'}</button>
         </div>
       </header>
-      <main className="pt-10 sm:pt-14 pb-24">{children}</main>
+      {me?.demo === true && (
+        <aside aria-label="About this demo" className="mt-5 rounded-xl bg-surface px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+          <p className="max-w-[72ch]">
+            <b>This is a demo, and it’s view-only.</b>{' '}
+            <span className="text-ink-soft">The shop, its models and their prices are invented. The requests really went through Conduit.</span>
+          </p>
+          <Link to="/signup" className="font-bold underline underline-offset-4 decoration-2 whitespace-nowrap">Create your own account</Link>
+        </aside>
+      )}
+      <main className="pt-10 sm:pt-14 pb-24"><MeContext value={me}>{children}</MeContext></main>
     </div>
   );
 }

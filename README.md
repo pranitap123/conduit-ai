@@ -15,7 +15,7 @@ is actually implemented — it is the source of truth, not the prose above.**
 |---|---|---|
 | Fail-fast env config | Built | boots; throws on missing vars |
 | Structured logging with secret redaction | Built | redact list in `lib/logger.ts` |
-| SQL schema + forward-only migrator | Built | 7 migrations applied to Postgres 16 |
+| SQL schema + forward-only migrator | Built | 8 migrations applied to Postgres 16 |
 | API-key generation, hashing, verification | Built | 10 tests |
 | API-key revocation and expiry | Built | same suite + end-to-end |
 | Cost engine (exact decimal) | Built | 7 tests inc. float-drift proof |
@@ -32,8 +32,8 @@ is actually implemented — it is the source of truth, not the prose above.**
 | Cross-tenant isolation on every read and write | Built | same suite |
 | Analytics API (overview, timeseries, by-model) | Built | same suite |
 | Request explorer API + keyset pagination | Built | same suite |
-| Synthetic traffic generator | Built | 900+ real requests through the gateway |
-| Dashboard UI (traffic, requests, keys, landing) | Built | 5 browser tests on the production build |
+| View-only demo account that keeps itself supplied | Built | 9 tests + 1 browser test |
+| Dashboard UI (traffic, requests, keys, landing) | Built | 6 browser tests on the production build |
 | Docker image (multi-stage, non-root) | Built | `docker build` runs in CI |
 | CI (typecheck, tests, builds, image) | Built | real Postgres + Redis services |
 | Single-origin production serving | Built | booted and curl-verified |
@@ -49,8 +49,8 @@ is actually implemented — it is the source of truth, not the prose above.**
 | Readiness check and Redis-outage behaviour | Built | 3 tests against an unreachable Redis |
 | Sign out everywhere, CSRF guard, CSP | Built | isolation suite + browser tests |
 
-**Test suite: 163 passing**, against a live Postgres and Redis (`npm test`), plus
-5 in a real browser (`npm run build && npm run test:e2e`).
+**Test suite: 172 passing**, against a live Postgres and Redis (`npm test`), plus
+6 in a real browser (`npm run build && npm run test:e2e`).
 
 ## Running it
 
@@ -63,12 +63,13 @@ npm run dev            # gateway on :3000
 npm run dev:ui         # dashboard on :5173, proxied to the gateway
 ```
 
-Fill the dashboard with real traffic — this sends actual HTTP through the
-gateway, it does not insert rows:
+Click **Try the demo** to see a dashboard with traffic in it. With
+`DEMO_ACCOUNT=true`, as in `.env.example`, the gateway sets up a view-only
+account and sends it sample requests over HTTP, through the same path as any
+other request. To send more:
 
 ```bash
 npm run seed -- --count 400
-# demo@conduit.dev / demo-password-123
 ```
 
 Or run the whole thing as one container:

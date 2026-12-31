@@ -54,6 +54,13 @@ another site, other than the configured dashboard. ADR-007.
 "Sign out everywhere" ends every session for a user at once. Otherwise a session
 lasts 12 hours.
 
+## Threat: a visitor spoiling the public demo
+Off unless `DEMO_ACCOUNT=true`. Anyone may enter, so the session it grants can
+only read: `requireSession()` refuses every other method for that organization,
+whatever the member's role. Row-level security keeps it to its own rows like any
+other tenant. Its API keys are derived from `AUTH_SECRET` and never shown.
+ADR-015.
+
 ## Threat: credential stuffing and user enumeration
 Passwords use scrypt. Login runs the hash against a dummy value when the user
 does not exist, so response timing does not reveal registered emails.

@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { bend } from '../lib/pipes';
 import { useSize } from '../lib/useSize';
 import { Button, Field } from '../components/primitives';
+import { DemoButton } from '../components/DemoButton';
 import { Mark } from '../components/Mark';
 
 export function Auth({ mode }: { mode: 'login' | 'signup' }) {
@@ -32,7 +33,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
       <main className="px-6 sm:px-12 py-6 flex flex-col">
         <Link to="/" className="flex items-center gap-2.5 h-11 self-start"><Mark /><span className="sign text-[24px] pt-1">Conduit</span></Link>
         <div className="flex-1 flex flex-col justify-center w-full max-w-[25rem] py-12">
-          <h1 className="sign text-[clamp(2.5rem,5vw,3.5rem)] mb-9">{login ? 'Welcome back.' : 'Create a gateway.'}</h1>
+          <h1 className="sign text-[clamp(2.5rem,5vw,3.5rem)] mb-9">{login ? 'Welcome back.' : 'Create your account.'}</h1>
           <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
             {!login && <Field label="Organization" value={orgName} onChange={setOrgName} autoComplete="organization" required />}
             <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" required />
@@ -44,16 +45,20 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
             {error !== null && <p className="font-semibold text-failed-ink" role="alert">{error}</p>}
             <div className="mt-2 [&>button]:w-full">
               <Button type="submit" variant="primary" disabled={busy}>
-                {login ? (busy ? 'Signing in…' : 'Sign in') : busy ? 'Creating…' : 'Create a gateway'}
+                {login ? (busy ? 'Signing in…' : 'Sign in') : busy ? 'Creating…' : 'Create account'}
               </Button>
             </div>
           </form>
           <p className="mt-7 text-ink-soft">
             {login ? 'New here? ' : 'Already have one? '}
             <Link to={login ? '/signup' : '/login'} className="font-bold text-ink underline underline-offset-4 decoration-2">
-              {login ? 'Create a gateway' : 'Sign in'}
+              {login ? 'Create an account' : 'Sign in'}
             </Link>
           </p>
+          <div className="mt-9 pt-7 border-t border-rule flex items-center justify-between gap-4">
+            <p className="text-ink-soft">Only looking around?</p>
+            <DemoButton variant="quiet" />
+          </div>
         </div>
       </main>
       <Pipework />

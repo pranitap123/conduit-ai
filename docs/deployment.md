@@ -89,13 +89,14 @@ CREATE ROLE conduit_tenant NOLOGIN;
 GRANT conduit_tenant TO your_app_user;
 ```
 
-## Seeding the demo
+## The demo account
 
-```bash
-fly ssh console -C "node apps/gateway/dist/demo/seed.js --url http://localhost:3000 --count 500"
-```
+Set `DEMO_ACCOUNT=true` (already set in `fly.toml`). At boot the server creates a
+view-only account, opened by **Try the demo**, and sends it sample traffic: 300
+requests when its last day is bare, then 12 every ten minutes. There is nothing
+to run by hand. Requests older than 31 days are deleted, in that account only.
 
-This drives real traffic through the deployed gateway. It does not insert rows.
+Leave it unset and the button answers that the demo isn't available.
 
 ## Any other host
 

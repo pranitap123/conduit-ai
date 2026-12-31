@@ -6,6 +6,8 @@ import { logger } from './lib/logger.js';
 import { otlpProcessor } from './lib/otlp.js';
 import { startTracing } from './lib/tracing.js';
 import { migrate } from './db/migrate.js';
+import { ensureDemoAccount } from './demo/account.js';
+import { startDemoTraffic } from './demo/run.js';
 import { startJobs } from './jobs/worker.js';
 import { resolve } from 'node:path';
 
@@ -20,8 +22,10 @@ await migrate();
 const jobs = env.jobsEnabled ? await startJobs({
   db, redisUrl: env.redisUrl, idempotencyRetentionHours: env.idempotencyRetentionHours,
 }) : null;
+const demoAccount = env.demoAccount ? await ensureDemoAccount(db, env.authSecret) : null;
+let demoTraffic: { close(): void } | null = null;
 const app = await buildApp({
-  db, redis,
+  db, redis, demoAccount: env.demoAccount,
   rateLimitPerMinute: env.rateLimitPerMinute,
   cacheTtlSeconds: env.cacheTtlSeconds,
   upstreamTimeoutMs: env.upstreamTimeoutMs,
@@ -41,6 +45,7 @@ const app = await buildApp({
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   try {
+    demoTraffic?.close();
     await app.close();
     await jobs?.close();
     await closeRedis();
@@ -60,6 +65,9 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 
 try {
   await app.listen({ port: env.port, host: '0.0.0.0' });
+  if (demoAccount !== null) {
+    demoTraffic = startDemoTraffic({ db, account: demoAccount, baseUrl: `http://127.0.0.1:${env.port}` });
+  }
 } catch (err) {
   logger.error({ err }, 'failed to start');
   process.exit(1);

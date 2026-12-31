@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { DB } from '../db/types.js';
 
@@ -25,7 +25,19 @@ export interface GeneratedKey {
 export function generateApiKey(): GeneratedKey {
   // randomBytes, not Math.random: keys must be unguessable, and Math.random is
   // a deterministic PRNG whose state can be recovered from a few outputs.
-  const secret = randomBytes(SECRET_BYTES).toString('base64url');
+  return fromSecret(randomBytes(SECRET_BYTES).toString('base64url'));
+}
+
+/**
+ * A key the server can work out again, for the demo account's own traffic. A
+ * random one would be lost at every restart, since only its hash is stored.
+ * Exactly as secret as AUTH_SECRET, and never shown to anyone.
+ */
+export function deriveApiKey(authSecret: string, label: string): GeneratedKey {
+  return fromSecret(createHmac('sha256', authSecret).update(`api-key:${label}`).digest('base64url'));
+}
+
+function fromSecret(secret: string): GeneratedKey {
   const plaintext = `${KEY_PREFIX}${secret}`;
   return {
     plaintext,

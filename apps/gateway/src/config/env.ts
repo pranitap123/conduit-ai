@@ -176,6 +176,9 @@ export function loadConfig(source: EnvSource) {
     /** Remove emails, card numbers and similar from prompts. Off: it changes what the model sees. */
     redactPii: optional(source, 'PII_REDACTION', 'false') === 'true',
 
+    /** A public, view-only account with sample traffic, one click from the landing page. ADR-015. */
+    demoAccount: optional(source, 'DEMO_ACCOUNT', 'false') === 'true',
+
     /** Background jobs run in this process unless switched off. */
     jobsEnabled: optional(source, 'JOBS_ENABLED', 'true') !== 'false',
     idempotencyRetentionHours: numberInRange(source, 'IDEMPOTENCY_RETENTION_HOURS', '24', 1, 24 * 365),

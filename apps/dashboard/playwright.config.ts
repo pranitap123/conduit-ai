@@ -14,7 +14,7 @@ export default defineConfig({
     url: 'http://localhost:3199/ready',
     env: {
       PORT: '3199', STATIC_ROOT: 'dist', ENABLED_PROVIDERS: 'mock,mock-standby',
-      PII_REDACTION: 'true', JOBS_ENABLED: 'false', LOG_LEVEL: 'warn',
+      PII_REDACTION: 'true', DEMO_ACCOUNT: 'true', JOBS_ENABLED: 'false', LOG_LEVEL: 'warn',
       // The mock provider and local databases only; never a production process.
       NODE_ENV: 'test',
     },
