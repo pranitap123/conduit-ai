@@ -57,6 +57,12 @@ export interface ModelRow {
   totalTokens: number; costUsd: string; costKnown: boolean; errorRate: number;
 }
 
+export interface TrafficRoutes {
+  cached: number;
+  providers: Array<{ provider: string; served: number; failedOver: number }>;
+  stopped: Array<{ status: string; requests: number }>;
+}
+
 export interface RequestRow {
   id: string; created_at: string; provider: string; model: string;
   status: string; status_code: number; latency_ms: number; upstream_ms: number | null;
@@ -94,6 +100,8 @@ export const api = {
   overview: (hours: number) => request<Overview>(`/api/overview?hours=${hours}`),
   timeseries: (hours: number) => request<Bucket[]>(`/api/timeseries?hours=${hours}`),
   models: (hours: number) => request<ModelRow[]>(`/api/models?hours=${hours}`),
+
+  routes: (hours: number) => request<TrafficRoutes>(`/api/routes?hours=${hours}`),
 
   requests: (params: Record<string, string>) =>
     request<{ data: RequestRow[]; nextCursor: string | null }>(

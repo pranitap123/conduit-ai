@@ -1,78 +1,68 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
+import { STATUS_LABEL, STATUS_TONE } from '../lib/format';
 
-export function Button({
-  children, onClick, variant = 'quiet', type = 'button', disabled = false,
-}: {
+const BUTTON = 'inline-flex items-center justify-center gap-2 h-11 px-5 rounded-md text-[15px] font-bold leading-none pt-0.5 whitespace-nowrap transition-[background-color,transform] duration-150 active:translate-y-px disabled:opacity-50';
+const VARIANT = {
+  primary: 'bg-cache text-on-pipe hover:bg-[color-mix(in_oklab,var(--color-cache),white_22%)]',
+  quiet: 'bg-surface-2 text-ink hover:bg-rule',
+  danger: 'bg-failed text-on-pipe hover:bg-[color-mix(in_oklab,var(--color-failed),white_18%)]',
+};
+
+/** Shared with links that look like buttons. */
+// eslint-disable-next-line react/only-export-components
+export const buttonClass = (variant: keyof typeof VARIANT = 'quiet'): string => `${BUTTON} ${VARIANT[variant]}`;
+
+export function Button({ children, onClick, variant = 'quiet', type = 'button', disabled = false }: {
   children: ReactNode; onClick?: () => void;
-  variant?: 'primary' | 'quiet' | 'danger'; type?: 'button' | 'submit'; disabled?: boolean;
+  variant?: keyof typeof VARIANT; type?: 'button' | 'submit'; disabled?: boolean;
 }) {
-  const base = 'relative inline-flex items-center justify-center gap-2 px-5 h-11 text-[14px] font-medium border rounded-md transition-all duration-300 active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 overflow-hidden group';
-  const tone = {
-    primary: 'bg-accent text-paper border-accent shadow-lg shadow-accent/20 hover:shadow-accent/40 hover:-translate-y-0.5',
-    quiet: 'bg-surface text-ink border-rule hover:bg-surface-2 hover:border-rule-soft hover:-translate-y-0.5 shadow-sm',
-    danger: 'bg-surface text-error border-rule hover:bg-error-soft hover:border-error hover:-translate-y-0.5 shadow-sm',
-  }[variant];
-  return (
-    <button type={type} onClick={onClick} disabled={disabled} className={`${base} ${tone}`}>
-      <span className="relative z-10 flex items-center gap-2">{children}</span>
-      {variant === 'primary' && (
-        <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-      )}
-    </button>
-  );
+  return <button type={type} onClick={onClick} disabled={disabled} className={buttonClass(variant)}>{children}</button>;
 }
 
-export function Field({
-  label, value, onChange, type = 'text', placeholder, autoComplete, required, hint,
-}: {
+export const inputClass = 'h-11 px-3.5 pt-0.5 rounded-md bg-surface-2 text-[16px] text-ink placeholder:text-ink-faint border-2 border-transparent hover:border-rule focus:border-ink focus:outline-none transition-colors w-full';
+
+export function Field({ label, value, onChange, type = 'text', placeholder, autoComplete, required, hint, autoFocus }: {
   label: string; value: string; onChange: (v: string) => void;
-  type?: string; placeholder?: string; autoComplete?: string; required?: boolean; hint?: string;
+  type?: string; placeholder?: string; autoComplete?: string; required?: boolean; hint?: string; autoFocus?: boolean;
 }) {
-  const id = `f-${label.replace(/\s+/g, '-').toLowerCase()}`;
+  const id = useId();
   return (
-    <div className="flex flex-col gap-2 animate-in stagger-1">
-      <label htmlFor={id} className="text-[14px] font-medium text-ink-soft transition-colors">{label}</label>
+    <div>
+      <label htmlFor={id} className="block mb-1.5 font-semibold">{label}</label>
       <input
-        id={id} type={type} value={value} placeholder={placeholder}
-        autoComplete={autoComplete} required={required}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-11 px-3 bg-surface border border-rule rounded-md text-[15px] text-ink placeholder:text-ink-faint transition-all duration-300 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--color-accent-soft)] hover:border-rule-soft"
+        id={id} type={type} value={value} placeholder={placeholder} autoFocus={autoFocus}
+        autoComplete={autoComplete} required={required} aria-describedby={hint === undefined ? undefined : `${id}-hint`}
+        onChange={(e) => onChange(e.target.value)} className={inputClass}
       />
-      {hint !== undefined && <p className="text-[13px] text-ink-faint">{hint}</p>}
+      {hint !== undefined && <p id={`${id}-hint`} className="mt-1.5 text-[14px] text-ink-faint">{hint}</p>}
     </div>
   );
 }
 
-export function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'info'; children: ReactNode }) {
-  const cls = {
-    ok: 'text-accent bg-accent-soft border-accent/20',
-    warn: 'text-cost bg-cost-soft border-cost/20',
-    bad: 'text-error bg-error-soft border-error/20',
-    info: 'text-cache bg-cache-soft border-cache/20',
-  }[tone];
-  return <span className={`inline-flex items-center px-2.5 py-1 text-[13px] font-medium leading-4 rounded-full border transition-all duration-300 hover:scale-105 ${cls}`}>{children}</span>;
-}
-
-export function Panel({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
+/**
+ * An outcome in words, with a mark whose SHAPE differs per outcome as well as
+ * its colour: open pipe, narrowed pipe, blocked pipe.
+ */
+export function Outcome({ status, code }: { status: string; code?: number }) {
+  const tone = STATUS_TONE[status] ?? 'bad';
   return (
-    <section className="bg-surface border border-rule rounded-lg shadow-sm panel-hover animate-in">
-      {title !== undefined && (
-        <header className="flex items-center justify-between gap-3 px-6 h-14 py-3 border-b border-rule-soft bg-surface-2/30 backdrop-blur-sm rounded-t-lg">
-          <h2 className="text-[15px] font-semibold text-ink tracking-tight">{title}</h2>
-          {action}
-        </header>
-      )}
-      <div className="p-1">{children}</div>
-    </section>
+    <span className="inline-flex items-center gap-2 font-semibold whitespace-nowrap">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="shrink-0 -mt-0.5">
+        {tone === 'ok' && <circle cx="8" cy="8" r="5" fill="none" stroke="var(--color-pipe-4)" strokeWidth="4" />}
+        {tone === 'warn' && <path d="M2 13 8 3l6 10z" fill="var(--color-cache)" />}
+        {tone === 'bad' && <path d="m3 3 10 10M13 3 3 13" stroke="var(--color-failed)" strokeWidth="4" />}
+      </svg>
+      <span>{STATUS_LABEL[status] ?? status}{code !== undefined && <span className="num font-normal text-ink-soft"> with HTTP {code}</span>}</span>
+    </span>
   );
 }
 
 export function Loading({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="p-6 flex flex-col gap-3 animate-in" aria-busy="true" aria-live="polite">
-      <span className="sr-only">Loading</span>
+    <div className="flex flex-col gap-3 py-2" aria-busy="true">
+      <span className="sr-only" role="status">Loading</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="h-4 bg-rule-soft rounded animate-pulse" style={{ width: `${90 - i * 12}%` }} />
+        <div key={i} className="h-11 rounded-md bg-surface idle" style={{ animationDelay: `${i * 120}ms` }} />
       ))}
     </div>
   );
@@ -80,21 +70,20 @@ export function Loading({ rows = 3 }: { rows?: number }) {
 
 export function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
-    <div className="px-6 py-16 text-center animate-in">
-      <p className="text-[16px] font-semibold text-ink">{title}</p>
-      <p className="mt-2 text-[14px] text-ink-soft max-w-sm mx-auto leading-relaxed">{body}</p>
-      {action !== undefined && <div className="mt-6 flex justify-center">{action}</div>}
+    <div className="py-14 max-w-md">
+      <p className="sign text-[28px]">{title}</p>
+      <p className="mt-3 text-ink-soft">{body}</p>
+      {action !== undefined && <div className="mt-6">{action}</div>}
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="px-6 py-14 text-center animate-in" role="alert">
-      <p className="text-[16px] font-medium text-error">{message}</p>
-      {onRetry !== undefined && (
-        <div className="mt-5 flex justify-center"><Button onClick={onRetry}>Try again</Button></div>
-      )}
+    <div className="py-14 max-w-md" role="alert">
+      <p className="sign text-[28px]">That didn’t load</p>
+      <p className="mt-3 text-failed-ink">{message}</p>
+      {onRetry !== undefined && <div className="mt-6"><Button onClick={onRetry}>Try again</Button></div>}
     </div>
   );
 }

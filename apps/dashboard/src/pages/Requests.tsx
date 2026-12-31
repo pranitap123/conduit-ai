@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type RequestDetail, type RequestRow } from '../lib/api';
 import { formatCost, formatDateTime, formatMs, formatTime, STATUS_LABEL } from '../lib/format';
-import { Button, Empty, ErrorState, Loading, Panel, Pill } from '../components/primitives';
-
-const STATUSES = ['SUCCESS', 'UPSTREAM_ERROR', 'CLIENT_ERROR', 'RATE_LIMITED', 'TIMEOUT', 'CANCELLED'];
-
-const STATUS_TONE: Record<string, 'ok' | 'warn' | 'bad'> = {
-  SUCCESS: 'ok', RATE_LIMITED: 'warn', CLIENT_ERROR: 'warn',
-  UPSTREAM_ERROR: 'bad', TIMEOUT: 'bad', CANCELLED: 'warn',
-};
+import { Button, Empty, ErrorState, inputClass, Loading, Outcome } from '../components/primitives';
+import { isStandby, providerPipe } from '../lib/pipes';
+import { TracePath } from '../components/TracePath';
 
 export function Requests() {
   const [rows, setRows] = useState<RequestRow[] | null>(null);
@@ -18,229 +13,175 @@ export function Requests() {
   const [cacheOnly, setCacheOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const params = useCallback((before?: string): Record<string, string> => ({
-    limit: '50', ...(status ? { status } : {}), ...(model ? { model } : {}), ...(cacheOnly ? { cacheHit: 'true' } : {}), ...(before ? { before } : {}),
+    limit: '50', ...(status ? { status } : {}), ...(model ? { model } : {}),
+    ...(cacheOnly ? { cacheHit: 'true' } : {}), ...(before ? { before } : {}),
   }), [status, model, cacheOnly]);
 
-  const load = useCallback(() => {
-    setError(null); setRows(null);
-    api.requests(params()).then((r) => { setRows(r.data); setCursor(r.nextCursor); }).catch((e: Error) => setError(e.message));
-  }, [params]);
-
-  useEffect(load, [load]);
+  useEffect(() => {
+    let stale = false;
+    const id = setTimeout(() => {
+      api.requests(params())
+        .then((r) => { if (!stale) { setRows(r.data); setCursor(r.data.length < 50 ? null : r.nextCursor); setError(null); } })
+        .catch((e: Error) => { if (!stale) setError(e.message); });
+    }, 150); // typing a model name should not send a query per letter
+    return () => { stale = true; clearTimeout(id); };
+  }, [params, attempt]);
 
   const loadMore = (): void => {
-    if (!cursor) return;
-    api.requests(params(cursor)).then((r) => { setRows((prev) => [...(prev ?? []), ...r.data]); setCursor(r.nextCursor); }).catch((e: Error) => setError(e.message));
+    if (cursor === null) return;
+    api.requests(params(cursor))
+      .then((r) => { setRows((prev) => [...(prev ?? []), ...r.data]); setCursor(r.data.length < 50 ? null : r.nextCursor); })
+      .catch((e: Error) => setError(e.message));
   };
 
-  return (
-    <div className="flex flex-col gap-6 pb-20">
-      <header className="animate-in">
-        <h1 className="t-page text-ink">Request traces</h1>
-        <p className="t-body text-ink-soft mt-1.5">Inspect production LLM traffic telemetry.</p>
-      </header>
+  const close = useCallback(() => setSelected(null), []);
+  const filtered = status !== '' || model !== '' || cacheOnly;
 
-      <div className="flex flex-wrap items-end gap-3 animate-in stagger-1 p-5 bg-surface border border-rule">
-        <div className="flex flex-col gap-2">
-          <span className="t-label">Outcome</span>
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 px-3 bg-surface border border-rule text-[14px] text-ink outline-none focus-visible:border-accent transition-colors">
-            <option value="">Any outcome</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
-        </div>
-        <div className="flex flex-col gap-2">
-          <span className="t-label">Model</span>
-          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Filter by model…" className="h-10 px-3 bg-surface border border-rule text-[14px] text-ink placeholder:text-ink-faint outline-none focus-visible:border-accent transition-colors" />
-        </div>
-        <label className="flex items-center gap-2.5 h-10 px-3 bg-surface border border-rule text-[14px] text-ink cursor-pointer">
-          <input type="checkbox" checked={cacheOnly} onChange={(e) => setCacheOnly(e.target.checked)} className="accent-accent" />
-          Cache hits only
+  return (
+    <div>
+      <h1 className="sign text-[clamp(2.25rem,4.9vw,4.25rem)]">Requests</h1>
+
+      <form className="mt-8 mb-6 flex flex-wrap items-center gap-3" onSubmit={(e) => e.preventDefault()}>
+        <select aria-label="Outcome" value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} sm:!w-52`}>
+          <option value="">Any outcome</option>
+          {Object.entries(STATUS_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <input aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)} placeholder="Exact model name" className={`${inputClass} sm:!w-60`} />
+        <label className="flex items-center gap-2.5 h-11 px-2 cursor-pointer">
+          <input type="checkbox" checked={cacheOnly} onChange={(e) => setCacheOnly(e.target.checked)} className="w-5 h-5 accent-cache -mt-0.5" />
+          From cache only
         </label>
-        {(status || model || cacheOnly) && (
-          <Button onClick={() => { setStatus(''); setModel(''); setCacheOnly(false); }}>Reset filters</Button>
+        {filtered && <Button onClick={() => { setStatus(''); setModel(''); setCacheOnly(false); }}>Clear filters</Button>}
+      </form>
+
+      {error !== null ? <ErrorState message={error} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />
+        : rows === null ? <Loading rows={8} />
+        : rows.length === 0 ? (
+          <Empty title={filtered ? 'Nothing matches' : 'No requests yet'}
+            body={filtered ? 'Try a different outcome, or clear the filters.' : 'Requests appear here as soon as your app sends one.'} />
+        ) : (
+          <>
+            <Table rows={rows} selectedId={selected} onSelect={setSelected} />
+            {cursor !== null && <div className="mt-6"><Button onClick={loadMore}>Show older requests</Button></div>}
+          </>
         )}
-      </div>
-
-      <div className="animate-in stagger-2">
-        <Panel>
-          {error !== null ? <ErrorState message={error} onRetry={load} />
-            : rows === null ? <Loading rows={6} />
-            : rows.length === 0 ? <Empty title="No traffic matches these filters" body="Adjust or reset the filters above to explore more traces." />
-            : (
-              <>
-                <Table rows={rows} selectedId={selected} onSelect={setSelected} />
-                {cursor !== null && (
-                  <div className="p-4 border-t border-rule-soft flex justify-center">
-                    <Button onClick={loadMore}>Load older traces</Button>
-                  </div>
-                )}
-              </>
-            )}
-        </Panel>
-      </div>
-      {selected !== null && <TraceInspector id={selected} onClose={() => setSelected(null)} />}
+      {selected !== null && <Trace key={selected} id={selected} onClose={close} />}
     </div>
   );
 }
 
-function Table({ rows, selectedId, onSelect }: { rows: RequestRow[]; selectedId: string | null; onSelect: (id: string) => void; }) {
+function pipeFor(r: RequestRow): string {
+  if (r.cache_hit) return 'var(--color-cache)';
+  if (r.status !== 'SUCCESS') return 'var(--color-failed)';
+  return providerPipe(r.provider);
+}
+
+function Table({ rows, selectedId, onSelect }: { rows: RequestRow[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  // Scaled to the slowest request shown, so the outlier is visible at a glance.
+  const slowest = Math.max(...rows.map((r) => r.latency_ms), 1);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-[14px] border-collapse whitespace-nowrap">
-        <thead>
-          <tr className="border-b border-rule-soft">
-            <th scope="col" className="t-section px-5 py-3">Time</th>
-            <th scope="col" className="t-section px-5 py-3">Status</th>
-            <th scope="col" className="t-section px-5 py-3">Model</th>
-            <th scope="col" className="t-section px-5 py-3 text-right hidden sm:table-cell">Latency</th>
-            <th scope="col" className="t-section px-5 py-3 text-right hidden md:table-cell">Tokens</th>
-            <th scope="col" className="t-section px-5 py-3 text-right">Cost</th>
+    <table className="w-full text-left num table-fixed">
+      <thead className="text-ink-soft">
+        <tr>
+          <th scope="col" className="font-normal pb-2 w-28 hidden sm:table-cell">Time</th>
+          <th scope="col" className="font-normal pb-2 sm:w-[24%]">Request</th>
+          <th scope="col" className="font-normal pb-2 hidden lg:table-cell">Outcome</th>
+          <th scope="col" className="font-normal pb-2 w-[34%] hidden md:table-cell">How long it took</th>
+          <th scope="col" className="font-normal pb-2 w-28 text-right">Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.id} data-request-row={r.id} 
+            onClick={(e) => { e.currentTarget.querySelector('button')?.focus(); onSelect(r.id); }} // focus returns here on close
+            className={`border-t border-rule cursor-pointer ${r.id === selectedId ? 'bg-surface-2' : 'hover:bg-surface'}`}>
+            <td className="py-3 text-ink-soft hidden sm:table-cell">{formatTime(r.created_at)}</td>
+            <td className="py-3 pr-3">
+              <button type="button" className="font-bold text-left truncate max-w-full block" onClick={(e) => { e.stopPropagation(); onSelect(r.id); }}>{r.model}</button>
+              <span className="lg:hidden text-[14px]"><Outcome status={r.status} /></span>
+            </td>
+            <td className="py-3 hidden lg:table-cell truncate [&>*]:align-middle">
+              <Outcome status={r.status} />
+              {r.status === 'SUCCESS' && (r.cache_hit || r.retry_count > 0 || isStandby(r.provider)) && <span className="text-ink-soft">{r.cache_hit ? ' from cache' : ` by ${r.provider}`}</span>}
+            </td>
+            <td className="py-3 pr-6 hidden md:table-cell">
+              <span className="flex items-center gap-3">
+                <span className="h-3.5 rounded-full min-w-3.5 shrink-0" style={{ width: `${(r.latency_ms / slowest) * 72}%`, background: pipeFor(r) }} />
+                {formatMs(r.latency_ms)}
+              </span>
+            </td>
+            <td className="py-3 text-right font-semibold">{r.cost_known ? formatCost(r.cost_usd) : <span className="font-normal text-ink-soft">not known</span>}</td>
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const isSelected = r.id === selectedId;
-            return (
-              <tr
-                key={r.id} onClick={() => onSelect(r.id)} data-request-row={r.id} tabIndex={0}
-                className={`border-b border-rule-soft last:border-0 cursor-pointer transition-colors duration-150 outline-none border-l-2 ${
-                  isSelected ? 'bg-accent-soft border-l-accent' : 'hover:bg-surface-2 border-l-transparent'
-                }`}
-              >
-                <td className="px-5 py-3.5 text-ink-soft figure">{formatTime(r.created_at)}</td>
-                <td className="px-5 py-3.5">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Pill tone={STATUS_TONE[r.status] ?? 'bad'}>{STATUS_LABEL[r.status] ?? r.status}</Pill>
-                    {r.cache_hit && <Pill tone="info">Cached</Pill>}
-                    {r.retry_count > 0 && <Pill tone="info">Failed over</Pill>}
-                  </span>
-                </td>
-                <td className="px-5 py-3.5 font-medium text-ink figure">{r.model}</td>
-                <td className="px-5 py-3.5 text-right hidden sm:table-cell text-ink-soft figure">{formatMs(r.latency_ms)}</td>
-                <td className="px-5 py-3.5 text-right hidden md:table-cell text-ink-soft figure">{r.total_tokens ?? '—'}</td>
-                <td className="px-5 py-3.5 text-right font-medium text-ink figure">{formatCost(r.cost_usd, r.cost_known)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
-function TraceInspector({ id, onClose }: { id: string; onClose: () => void }) {
+function Trace({ id, onClose }: { id: string; onClose: () => void }) {
   const [data, setData] = useState<RequestDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { api.request(id).then(setData).catch((e: Error) => setError(e.message)); }, [id]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  useEffect(() => {
-    panelRef.current?.focus();
-    return () => { document.querySelector<HTMLElement>(`[data-request-row="${id}"]`)?.focus(); };
-  }, [id]);
+    // A native modal: the browser traps focus, handles Escape and restores focus.
+    const el = dialog.current;
+    if (el !== null && !el.open) el.showModal();
+    return () => el?.close();
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Trace inspector">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div ref={panelRef} tabIndex={-1} className="relative w-full max-w-lg h-full bg-surface border-l border-rule drawer-enter overflow-y-auto outline-none flex flex-col">
-        <header className="sticky top-0 z-10 bg-surface border-b border-rule px-6 py-5 flex items-center justify-between">
-          <div>
-            <h2 className="text-[17px] font-semibold text-ink">Trace inspector</h2>
-            <p className="t-meta mt-1 figure">{id}</p>
-          </div>
-          <div className="shrink-0"><Button onClick={onClose}>Close</Button></div>
-        </header>
-
-        <div className="p-6 flex-1">
-          {error !== null ? <ErrorState message={error} /> : data === null ? <Loading rows={8} /> : (
-            <div className="flex flex-col gap-8">
-              <Section title="Routing & status">
-                <Row label="Outcome">
-                  <Pill tone={STATUS_TONE[data.status] ?? 'bad'}>{STATUS_LABEL[data.status] ?? data.status} (HTTP {data.status_code})</Pill>
-                </Row>
-                <Row label="Timestamp"><span className="figure text-ink">{formatDateTime(data.created_at)}</span></Row>
-                <Row label="Provider / model"><span className="figure text-ink">{data.provider} <span className="text-ink-faint mx-1.5">/</span> {data.model}</span></Row>
-                <Row label="API key">{data.api_key_name ?? 'Deleted key'} {data.api_key_prefix !== null && <span className="figure text-ink-soft ml-2">(tg_live_{data.api_key_prefix}…)</span>}</Row>
-              </Section>
-
-              {data.attempts.length > 0 && (
-                <section>
-                  <h3 className="t-label border-b border-rule-soft pb-2.5 mb-4">Provider attempts</h3>
-                  <ol className="flex flex-col gap-3.5">
-                    {data.attempts.map((a) => (
-                      <li key={a.attempt} className="text-[14px]">
-                        <div className="flex items-center gap-3">
-                          <span className="figure text-ink-faint">{a.attempt}</span>
-                          <span className="figure text-ink flex-1 min-w-0 truncate">{a.provider}</span>
-                          <Pill tone={STATUS_TONE[a.status] ?? 'bad'}>{STATUS_LABEL[a.status] ?? a.status} (HTTP {a.status_code})</Pill>
-                          <span className="figure text-ink-soft">{formatMs(a.duration_ms)}</span>
-                        </div>
-                        {a.error_message !== null && <p className="figure text-ink-soft mt-1.5 ml-5 break-words">{a.error_message}</p>}
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              )}
-
-              <Section title="Performance & latency">
-                <Row label="Total gateway time"><span className="figure text-[17px] text-ink">{formatMs(data.latency_ms)}</span></Row>
-                {data.upstream_ms !== null && (
-                  <Row label="Upstream provider"><span className="figure text-ink-soft">{formatMs(data.upstream_ms)}</span></Row>
-                )}
-                {data.upstream_ms !== null && (
-                  <Row label="Conduit overhead"><span className="figure text-accent font-medium">{formatMs(data.latency_ms - data.upstream_ms)}</span></Row>
-                )}
-              </Section>
-
-              <Section title="Token economics">
-                <Row label="Input tokens"><span className="figure text-ink">{data.prompt_tokens ?? '—'}</span></Row>
-                <Row label="Output tokens"><span className="figure text-ink">{data.completion_tokens ?? '—'}</span></Row>
-                <Row label="Total billed"><span className="figure text-cost font-semibold">{data.cost_known ? formatCost(data.cost_usd) : 'Unpriced'}</span></Row>
-              </Section>
-
-              <Section title="Gateway operations">
-                <Row label="Cache state">{data.cache_hit ? <Pill tone="info">Hit</Pill> : 'Miss'}</Row>
-                <Row label="Streaming">{data.streamed ? 'Yes' : 'No'}</Row>
-                <Row label="Failovers">{data.retry_count} {data.retry_count > 0 && <span className="text-ink-soft ml-2">(billed once)</span>}</Row>
-                {data.trace_id !== null && <Row label="Trace ID"><span className="figure text-ink break-all">{data.trace_id}</span></Row>}
-              </Section>
-
-              {data.error_code !== null && (
-                <div className="p-5 bg-error-soft border border-rule">
-                  <h4 className="text-error font-semibold mb-2 text-[15px]">Upstream error {data.error_code}</h4>
-                  <p className="text-[14px] text-ink-soft figure whitespace-pre-wrap">{data.error_message}</p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+    <dialog ref={dialog} onClose={onClose} onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}
+      aria-label="Request detail"
+      className="drawer m-0 ml-auto h-dvh max-h-none w-full max-w-[34rem] bg-surface text-ink p-0 backdrop:bg-black/55">
+      <div className="min-h-full px-6 sm:px-9 py-6">
+        <div className="flex justify-end"><Button onClick={() => dialog.current?.close()}>Close</Button></div>
+        {error !== null ? <ErrorState message={error} /> : data === null ? <Loading rows={6} /> : <TraceBody d={data} />}
       </div>
-    </div>
+    </dialog>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function TraceBody({ d }: { d: RequestDetail }) {
+  const attempts = d.attempts.length > 0 ? d.attempts
+    : d.upstream_ms !== null && !d.cache_hit ? [{ provider: d.provider, status: d.status, duration_ms: d.upstream_ms }] : [];
   return (
-    <section>
-      <h3 className="t-label border-b border-rule-soft pb-2.5 mb-4">{title}</h3>
-      <dl className="flex flex-col gap-3.5">{children}</dl>
-    </section>
+    <div className="num">
+      <h2 className="sign text-[34px] break-words">{d.model}</h2>
+      <p className="mt-3"><Outcome status={d.status} code={d.status_code} /></p>
+      <p className="mt-1 text-ink-soft">{formatDateTime(d.created_at)}, {formatMs(d.latency_ms)} in all</p>
+
+      <div className="mt-9">
+        {attempts.length > 0 ? <TracePath attempts={attempts} overheadMs={Math.max(d.latency_ms - (d.upstream_ms ?? 0), 0)} />
+          : <p className="text-ink-soft">{d.cache_hit ? 'Answered from cache. No provider was called.' : 'Stopped at the gateway. No provider was called.'}</p>}
+      </div>
+
+      {d.error_message !== null && (
+        <p className="code text-[14px] mt-7 p-4 rounded-md bg-surface-2 break-words">{d.error_message}</p>
+      )}
+
+      <p className="mt-9 flex items-baseline justify-between border-t border-rule pt-5">
+        <span>Cost</span>
+        <span className="sign text-[34px]">{d.cost_known ? formatCost(d.cost_usd) : 'Not known'}</span>
+      </p>
+
+      <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-8 gap-y-2.5">
+        <Row label="Tokens in">{d.prompt_tokens ?? 'not reported'}</Row>
+        <Row label="Tokens out">{d.completion_tokens ?? 'not reported'}</Row>
+        <Row label="Streamed">{d.streamed ? 'Yes' : 'No'}</Row>
+        <Row label="Project">{d.project_name ?? 'Deleted'}</Row>
+        <Row label="Key">{d.api_key_name ?? 'Deleted'}</Row>
+        <Row label="Request ID"><span className="code text-[14px]">{d.id}</span></Row>
+        {d.trace_id !== null && <Row label="Trace ID"><span className="code text-[14px]">{d.trace_id}</span></Row>}
+      </dl>
+    </div>
   );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[130px_1fr] gap-4 items-center">
-      <dt className="text-[14px] text-ink-soft font-medium">{label}</dt>
-      <dd className="text-[14px] min-w-0">{children}</dd>
-    </div>
-  );
+  return <><dt className="text-ink-soft whitespace-nowrap">{label}</dt><dd className="text-right break-all">{children}</dd></>;
 }

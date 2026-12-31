@@ -154,6 +154,45 @@ export async function byModel(
   }));
 }
 
+export interface TrafficRoutes {
+  cached: number;
+  /** Answered upstream, by the provider that answered. */
+  providers: Array<{ provider: string; served: number; failedOver: number }>;
+  /** Everything that did not succeed, by why. */
+  stopped: Array<{ status: string; requests: number }>;
+}
+
+/** Where each request ended up. The three groups always sum to the total. */
+export async function trafficRoutes(
+  db: Kysely<DB>, orgId: string, sinceHours = 24,
+): Promise<TrafficRoutes> {
+  const since = new Date(Date.now() - sinceHours * 3_600_000);
+  const rows = await db
+    .selectFrom('requests')
+    .where('org_id', '=', orgId)
+    .where('created_at', '>=', since)
+    .groupBy(['provider', 'status', 'cache_hit'])
+    .select([
+      'provider', 'status', 'cache_hit',
+      sql<string>`count(*)`.as('requests'),
+      sql<string>`count(*) filter (where retry_count > 0)`.as('failed_over'),
+    ])
+    .execute();
+
+  const routes: TrafficRoutes = { cached: 0, providers: [], stopped: [] };
+  const stopped = new Map<string, number>();
+  for (const r of rows) {
+    const n = Number(r.requests);
+    if (r.status !== 'SUCCESS') stopped.set(r.status, (stopped.get(r.status) ?? 0) + n);
+    else if (r.cache_hit) routes.cached += n;
+    else routes.providers.push({ provider: r.provider, served: n, failedOver: Number(r.failed_over) });
+  }
+  routes.providers.sort((a, b) => b.served - a.served);
+  routes.stopped = [...stopped].map(([status, requests]) => ({ status, requests }))
+    .sort((a, b) => b.requests - a.requests);
+  return routes;
+}
+
 export interface RequestFilters {
   status?: string;
   model?: string;
