@@ -15,7 +15,7 @@ is actually implemented — it is the source of truth, not the prose above.**
 |---|---|---|
 | Fail-fast env config | Built | boots; throws on missing vars |
 | Structured logging with secret redaction | Built | redact list in `lib/logger.ts` |
-| SQL schema + forward-only migrator | Built | 6 migrations applied to Postgres 16 |
+| SQL schema + forward-only migrator | Built | 7 migrations applied to Postgres 16 |
 | API-key generation, hashing, verification | Built | 10 tests |
 | API-key revocation and expiry | Built | same suite + end-to-end |
 | Cost engine (exact decimal) | Built | 7 tests inc. float-drift proof |
