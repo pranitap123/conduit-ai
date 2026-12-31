@@ -197,7 +197,7 @@ export async function listRequests(
 }
 
 export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
-  return db
+  const row = await db
     .selectFrom('requests')
     .leftJoin('projects', 'projects.id', 'requests.project_id')
     .leftJoin('api_keys', 'api_keys.id', 'requests.api_key_id')
@@ -210,8 +210,19 @@ export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
       'requests.total_tokens', 'requests.cost_usd', 'requests.cost_known',
       'requests.cache_hit', 'requests.streamed', 'requests.retry_count',
       'requests.error_code', 'requests.error_message', 'requests.idempotency_key',
+      'requests.trace_id',
       'projects.name as project_name',
       'api_keys.name as api_key_name', 'api_keys.prefix as api_key_prefix',
     ])
     .executeTakeFirst();
+  if (row === undefined) return undefined;
+
+  // Reached only with an id the tenant predicate above has already matched.
+  const attempts = await db
+    .selectFrom('request_attempts')
+    .where('request_id', '=', row.id)
+    .select(['attempt', 'provider', 'status', 'status_code', 'duration_ms', 'error_message'])
+    .orderBy('attempt')
+    .execute();
+  return { ...row, attempts };
 }

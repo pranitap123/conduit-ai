@@ -11,9 +11,26 @@ built dashboard. It needs a Postgres database and a Redis instance.
 | `REDIS_URL` | yes | Same |
 | `AUTH_SECRET` | **yes in production** | Signs session cookies. See below |
 | `CORS_ORIGIN` | no | Unused when the dashboard is served from the same origin |
-| `ENABLED_PROVIDERS` | no | Defaults to `mock`. Add `openai` to enable the real adapter |
+| `ENABLED_PROVIDERS` | no | Defaults to `mock`. Add `openai` to enable the real adapter. Order is failover order |
 | `OPENAI_API_KEY` | only with `openai` enabled | Omitting it skips the provider rather than failing at request time |
 | `OPENAI_BASE_URL` | no | Point at Groq, Together, vLLM or any OpenAI-compatible endpoint |
+| `STANDBY_API_KEY`, `STANDBY_BASE_URL` | only with `openai-standby` enabled | Both are needed, or the standby is skipped |
+| `STANDBY_MODELS` | no | Comma-separated models the standby serves. Blank means all |
+| `JOBS_ENABLED` | no | Defaults to `true`. Leave it on for at least one instance |
+| `IDEMPOTENCY_RETENTION_HOURS` | no | Defaults to 24. Older keys and stored responses are erased |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | OTLP/HTTP base URL. Blank turns tracing off |
+| `OTEL_EXPORTER_OTLP_HEADERS` | no | Credentials for the tracing backend, as `key=value` |
+| `TRACE_SAMPLE_RATIO` | no | 0 to 1, defaults to 1 |
+
+### Failover to a second provider
+
+```bash
+ENABLED_PROVIDERS=openai,openai-standby   # order is failover order
+```
+
+The standby must accept the same model names as the primary. Its ledger rows use
+the provider name `openai-standby`, so it needs its own `model_pricing` rows;
+without them its requests are recorded as unpriced. ADR-010.
 
 ### AUTH_SECRET
 

@@ -114,6 +114,7 @@ function Table({ rows, selectedId, onSelect }: { rows: RequestRow[]; selectedId:
                   <span className="inline-flex items-center gap-1.5">
                     <Pill tone={STATUS_TONE[r.status] ?? 'bad'}>{STATUS_LABEL[r.status] ?? r.status}</Pill>
                     {r.cache_hit && <Pill tone="info">Cached</Pill>}
+                    {r.retry_count > 0 && <Pill tone="info">Failed over</Pill>}
                   </span>
                 </td>
                 <td className="px-5 py-3.5 font-medium text-ink figure">{r.model}</td>
@@ -170,6 +171,25 @@ function TraceInspector({ id, onClose }: { id: string; onClose: () => void }) {
                 <Row label="API key">{data.api_key_name ?? 'Deleted key'} {data.api_key_prefix !== null && <span className="figure text-ink-soft ml-2">(tg_live_{data.api_key_prefix}…)</span>}</Row>
               </Section>
 
+              {data.attempts.length > 0 && (
+                <section>
+                  <h3 className="t-label border-b border-rule-soft pb-2.5 mb-4">Provider attempts</h3>
+                  <ol className="flex flex-col gap-3.5">
+                    {data.attempts.map((a) => (
+                      <li key={a.attempt} className="text-[14px]">
+                        <div className="flex items-center gap-3">
+                          <span className="figure text-ink-faint">{a.attempt}</span>
+                          <span className="figure text-ink flex-1 min-w-0 truncate">{a.provider}</span>
+                          <Pill tone={STATUS_TONE[a.status] ?? 'bad'}>{STATUS_LABEL[a.status] ?? a.status} (HTTP {a.status_code})</Pill>
+                          <span className="figure text-ink-soft">{formatMs(a.duration_ms)}</span>
+                        </div>
+                        {a.error_message !== null && <p className="figure text-ink-soft mt-1.5 ml-5 break-words">{a.error_message}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
               <Section title="Performance & latency">
                 <Row label="Total gateway time"><span className="figure text-[17px] text-ink">{formatMs(data.latency_ms)}</span></Row>
                 {data.upstream_ms !== null && (
@@ -189,7 +209,8 @@ function TraceInspector({ id, onClose }: { id: string; onClose: () => void }) {
               <Section title="Gateway operations">
                 <Row label="Cache state">{data.cache_hit ? <Pill tone="info">Hit</Pill> : 'Miss'}</Row>
                 <Row label="Streaming">{data.streamed ? 'Yes' : 'No'}</Row>
-                <Row label="Retry count">{data.retry_count} {data.retry_count > 0 && <span className="text-ink-soft ml-2">(billed once)</span>}</Row>
+                <Row label="Failovers">{data.retry_count} {data.retry_count > 0 && <span className="text-ink-soft ml-2">(billed once)</span>}</Row>
+                {data.trace_id !== null && <Row label="Trace ID"><span className="figure text-ink break-all">{data.trace_id}</span></Row>}
               </Section>
 
               {data.error_code !== null && (

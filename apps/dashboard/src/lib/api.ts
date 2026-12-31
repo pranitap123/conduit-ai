@@ -65,7 +65,14 @@ export interface RequestRow {
   retry_count: number; error_code: string | null; project_name: string | null;
 }
 
+export interface RequestAttempt {
+  attempt: number; provider: string; status: string; status_code: number;
+  duration_ms: number; error_message: string | null;
+}
+
 export interface RequestDetail extends RequestRow {
+  /** Empty unless the request failed over: one attempt is just the request. */
+  attempts: RequestAttempt[]; trace_id: string | null;
   error_message: string | null; idempotency_key: string | null;
   api_key_name: string | null; api_key_prefix: string | null;
 }

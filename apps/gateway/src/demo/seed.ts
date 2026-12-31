@@ -25,6 +25,7 @@ const DEMO_PASSWORD = 'demo-password-123';
 const MOCK_PRICING: Array<[string, string, string]> = [
   ['mock-small', '0.15', '0.60'],
   ['mock-large', '3.00', '15.00'],
+  ['mock-fail-primary', '0.15', '0.60'],
   ['mock-fail-retryable', '3.00', '15.00'],
   ['mock-fail-permanent', '3.00', '15.00'],
   // 'mock-unpriced' is deliberately absent, so the dashboard has a real
@@ -39,14 +40,16 @@ function arg(name: string, fallback: string): string {
 async function main(): Promise<void> {
   await migrate();
 
-  for (const [model, input, output] of MOCK_PRICING) {
-    const existing = await db.selectFrom('model_pricing').select('id')
-      .where('provider', '=', 'mock').where('model', '=', model).executeTakeFirst();
-    if (existing === undefined) {
-      await db.insertInto('model_pricing').values({
-        provider: 'mock', model,
-        input_price_per_mtok: input, output_price_per_mtok: output,
-      }).execute();
+  for (const provider of ['mock', 'mock-standby']) {
+    for (const [model, input, output] of MOCK_PRICING) {
+      const existing = await db.selectFrom('model_pricing').select('id')
+        .where('provider', '=', provider).where('model', '=', model).executeTakeFirst();
+      if (existing === undefined) {
+        await db.insertInto('model_pricing').values({
+          provider, model,
+          input_price_per_mtok: input, output_price_per_mtok: output,
+        }).execute();
+      }
     }
   }
 

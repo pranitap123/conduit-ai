@@ -51,6 +51,8 @@ function isRetryableStatus(status: number): boolean {
 }
 
 export interface OpenAIProviderOptions {
+  /** Name recorded in the ledger and matched against pricing. */
+  name?: string;
   apiKey: string;
   baseUrl?: string;
   /** Model names this instance claims. Empty means "any non-mock model". */
@@ -58,11 +60,12 @@ export interface OpenAIProviderOptions {
 }
 
 export class OpenAIProvider implements LLMProvider {
-  readonly name = 'openai';
+  readonly name: string;
   private readonly baseUrl: string;
   private readonly models: string[];
 
   constructor(private readonly opts: OpenAIProviderOptions) {
+    this.name = opts.name ?? 'openai';
     this.baseUrl = opts.baseUrl ?? 'https://api.openai.com/v1';
     this.models = opts.models ?? [];
   }
@@ -107,7 +110,7 @@ export class OpenAIProvider implements LLMProvider {
       // contain the provider account's own org identifiers.
       const detail = await res.text().catch(() => '');
       throw new ProviderError(
-        `openai ${res.status}: ${detail.slice(0, 500)}`,
+        `${this.name} ${res.status}: ${detail.slice(0, 500)}`,
         this.name, isRetryableStatus(res.status), res.status);
     }
 
@@ -138,7 +141,7 @@ export class OpenAIProvider implements LLMProvider {
     if (!res.ok || res.body === null) {
       const detail = await res.text().catch(() => '');
       throw new ProviderError(
-        `openai ${res.status}: ${detail.slice(0, 500)}`,
+        `${this.name} ${res.status}: ${detail.slice(0, 500)}`,
         this.name, isRetryableStatus(res.status), res.status);
     }
 

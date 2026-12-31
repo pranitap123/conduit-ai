@@ -27,15 +27,17 @@ POST /v1/chat/completions
   │                     subject = key:<apiKeyId>
   │                     refused → 429 + Retry-After, LEDGER ROW WRITTEN
   │
-  ├─ 4. route           registry resolves model → provider, or 404 + ledger row
+  ├─ 4. route           registry resolves model → providers in failover order,
+  │                     or 404 + ledger row
   │
   ├─ 5. cache           temperature 0 only, key = org:project:sha256(canonical)
   │                     hit → response + ledger row with cost known-zero
   │
-  ├─ 6. upstream        AbortController: timeout AND client-disconnect cancel
+  ├─ 6. upstream        per attempt: timeout AND client-disconnect cancel
+  │                     timeout or retryable error → next provider (ADR-010)
   │                     ├─ non-streamed → await, cache, ledger, respond
-  │                     └─ streamed → SSE passthrough; headers are committed on
-  │                        the first byte, so a later failure emits an SSE error
+  │                     └─ streamed → can fail over until the first chunk; headers
+  │                        are committed with it, so a later failure emits an SSE error
   │                        event rather than an HTTP status
   │
   └─ 7. ledger          exactly one row, on every path above
@@ -57,24 +59,28 @@ defeats the product.
 | `limits/` | Redis sliding-window limiter (Lua) |
 | `cache/` | Tenant-scoped response cache |
 | `billing/` | Exact-decimal cost engine, versioned pricing lookup |
-| `gateway/` | The proxy route, usage ledger writes, idempotent replay |
+| `gateway/` | The proxy route, provider failover, usage ledger writes, idempotent replay |
 | `dashboard/` | Session auth, RBAC, tenant-scoped analytics queries |
+| `jobs/` | BullMQ worker: idempotency retention, late pricing |
+| `lib/` | Logger, Redis client, tracing |
 | `demo/` | Synthetic traffic generator |
 | `routes/static.ts` | Serves the built dashboard in production |
 
 Modular monolith, one process. ADR-001 explains why, and what it costs.
 
 ## Data model
-Seven tables. `organizations → projects → api_keys → requests`, plus `users`,
+Eight tables. `organizations → projects → api_keys → requests →
+request_attempts`, plus `users`,
 `memberships` and `model_pricing`. `org_id` is denormalised onto `requests` so
 the tenant predicate sits on the table being queried. Money is `NUMERIC(20,10)`.
 NULL usage is distinct from zero usage. ADR-002.
 
 ## Where state lives
 - **Postgres** — the ledger, tenancy, pricing. The only durable store.
-- **Redis** — rate-limit counters and the response cache. Both are derived: a
-  full Redis flush costs a cold cache and a reset limit window, nothing more.
-- **Process memory** — nothing that matters. Any instance can serve any request.
+- **Redis** — rate-limit counters, the response cache and job schedules. All are
+  derived: a full Redis flush costs a cold cache, a reset limit window, and jobs
+  that wait for the next boot. ADR-012 is why the ledger is not queued.
+- **Process memory** — which providers are currently failing. Disposable. Any instance can serve any request.
 
 ## Reading order
 `gateway/routes.ts` first — it is the spine, and every other module is called
