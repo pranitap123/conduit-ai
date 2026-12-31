@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { bend } from '../lib/pipes';
+import { useSize } from '../lib/useSize';
 import { Button, Field } from '../components/primitives';
 import { Mark } from '../components/Mark';
 
@@ -11,11 +13,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const login = mode === 'login';
 
   const submit = async (): Promise<void> => {
     setBusy(true); setError(null);
     try {
-      if (mode === 'login') await api.login(email, password);
+      if (login) await api.login(email, password);
       else await api.signup(email, password, orgName);
       navigate('/app');
     } catch (e) {
@@ -25,59 +28,61 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-6 bg-bg">
-      <div className="w-full max-w-[400px] animate-in">
-        <div className="bg-surface border border-rule p-8 sm:p-10">
-          <Link to="/" className="flex justify-center mb-8">
-            <div className="w-12 h-12 border border-rule flex items-center justify-center text-ink">
-              <Mark size={22} />
-            </div>
-          </Link>
-
-          <header className="mb-8 text-center">
-            <h1 className="text-[22px] font-semibold tracking-tight text-ink mb-2">
-              {mode === 'login' ? 'Sign in to Conduit' : 'Provision a gateway'}
-            </h1>
-            <p className="text-[14px] text-ink-soft leading-relaxed">
-              {mode === 'login'
-                ? 'Authenticate to reach your control plane.'
-                : 'Creates an organization and a default routing project.'}
-            </p>
-          </header>
-
+    <div className="min-h-dvh grid lg:grid-cols-[minmax(26rem,1fr)_1.35fr]">
+      <main className="px-6 sm:px-12 py-6 flex flex-col">
+        <Link to="/" className="flex items-center gap-2.5 h-11 self-start"><Mark /><span className="sign text-[24px] pt-1">Conduit</span></Link>
+        <div className="flex-1 flex flex-col justify-center w-full max-w-[25rem] py-12">
+          <h1 className="sign text-[clamp(2.5rem,5vw,3.5rem)] mb-9">{login ? 'Welcome back.' : 'Create a gateway.'}</h1>
           <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-            {mode === 'signup' && (
-              <Field label="Organization name" value={orgName} onChange={setOrgName} required placeholder="Acme Corp" />
-            )}
-            <Field label="Work email" type="email" value={email} onChange={setEmail} autoComplete="email" required placeholder="admin@domain.com" />
+            {!login && <Field label="Organization" value={orgName} onChange={setOrgName} autoComplete="organization" required />}
+            <Field label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" required />
             <Field
-              label="Password" type="password" value={password} onChange={setPassword}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required
-              {...(mode === 'signup' ? { hint: 'Minimum 10 characters.' } : {})}
+              label="Password" type="password" value={password} onChange={setPassword} required
+              autoComplete={login ? 'current-password' : 'new-password'}
+              {...(login ? {} : { hint: 'At least 10 characters' })}
             />
-
-            {error !== null && (
-              <p className="text-[14px] text-error font-medium" role="alert">{error}</p>
-            )}
-
-            <div className="pt-1">
-              <div className="w-full [&>button]:w-full">
-                <Button type="submit" variant="primary" disabled={busy}>
-                  {busy ? 'Authenticating…' : mode === 'login' ? 'Sign in' : 'Create workspace'}
-                </Button>
-              </div>
+            {error !== null && <p className="font-semibold text-failed-ink" role="alert">{error}</p>}
+            <div className="mt-2 [&>button]:w-full">
+              <Button type="submit" variant="primary" disabled={busy}>
+                {login ? (busy ? 'Signing in…' : 'Sign in') : busy ? 'Creating…' : 'Create a gateway'}
+              </Button>
             </div>
           </form>
+          <p className="mt-7 text-ink-soft">
+            {login ? 'New here? ' : 'Already have one? '}
+            <Link to={login ? '/signup' : '/login'} className="font-bold text-ink underline underline-offset-4 decoration-2">
+              {login ? 'Create a gateway' : 'Sign in'}
+            </Link>
+          </p>
         </div>
+      </main>
+      <Pipework />
+    </div>
+  );
+}
 
-        <div className="mt-6 text-center text-[14px] text-ink-soft">
-          {mode === 'login' ? (
-            <>New to Conduit? <Link to="/signup" className="text-ink font-medium hover:text-accent transition-colors">Create an organization</Link></>
-          ) : (
-            <>Already have an account? <Link to="/login" className="text-ink font-medium hover:text-accent transition-colors">Sign in</Link></>
-          )}
-        </div>
-      </div>
+/** Pipes running off every edge. Decoration, but drawn from the same parts. */
+function Pipework() {
+  const [ref, { width: w, height: h }] = useSize<HTMLDivElement>();
+  const s = Math.min(w, h) / 7.5;
+  const runs = [
+    { c: 'var(--color-primary)', d: bend([[-s, h * 0.2], [w * 0.42, h * 0.2], [w * 0.42, h * 0.62], [w + s, h * 0.62]], s * 1.3) },
+    { c: 'var(--color-standby)', d: bend([[w * 0.72, -s], [w * 0.72, h * 0.36], [w * 0.16, h * 0.36], [w * 0.16, h + s]], s * 1.3) },
+    { c: 'var(--color-cache)', d: bend([[w * 0.42, h + s], [w * 0.42, h * 0.84], [w * 0.88, h * 0.84], [w * 0.88, -s]], s * 1.3) },
+  ];
+  return (
+    <div ref={ref} className="hidden lg:block bg-surface relative overflow-hidden" aria-hidden="true">
+      {w > 0 && (
+        <svg width={w} height={h} className="absolute inset-0">
+          {runs.map((r, i) => (
+            <g key={i} fill="none">
+              <path d={r.d} stroke="var(--color-surface)" strokeWidth={s + 22} pathLength={1} className="laid" style={{ animationDelay: `${i * 160}ms` }} />
+              <path d={r.d} stroke={r.c} strokeWidth={s} pathLength={1} className="laid" style={{ animationDelay: `${i * 160}ms` }} />
+              <path d={r.d} stroke="var(--color-on-pipe)" strokeWidth={s / 6} className="flowing" style={{ strokeDasharray: '0 44', animationDuration: '1.8s' }} />
+            </g>
+          ))}
+        </svg>
+      )}
     </div>
   );
 }

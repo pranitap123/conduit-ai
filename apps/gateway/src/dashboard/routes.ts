@@ -8,7 +8,7 @@ import { RateLimiter } from '../limits/rateLimiter.js';
 import type { DB } from '../db/types.js';
 import { apiError } from '../gateway/errors.js';
 import { signSession, verifySession } from './sessions.js';
-import { byModel, getRequest, listRequests, overview, timeseries } from './queries.js';
+import { byModel, getRequest, listRequests, overview, timeseries, trafficRoutes } from './queries.js';
 
 export interface DashboardDeps {
   db: Kysely<DB>;
@@ -180,6 +180,11 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
   app.get('/api/models', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
     return reply.send(await byModel(deps.db, req.session!.orgId, hoursOf(req)));
+  });
+
+  app.get('/api/routes', async (req, reply) => {
+    if (!await requireSession(req, reply)) return reply;
+    return reply.send(await trafficRoutes(deps.db, req.session!.orgId, hoursOf(req)));
   });
 
   app.get('/api/requests', async (req, reply) => {

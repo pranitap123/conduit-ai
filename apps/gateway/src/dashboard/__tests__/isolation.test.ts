@@ -85,7 +85,7 @@ const get = async (url: string, cookie?: string): Promise<InjectResponse> =>
 
 describe('unauthenticated access', () => {
   it('refuses every dashboard route without a session', async () => {
-    for (const url of ['/api/me', '/api/overview', '/api/timeseries', '/api/models',
+    for (const url of ['/api/me', '/api/overview', '/api/timeseries', '/api/models', '/api/routes',
       '/api/requests', '/api/keys', '/api/projects']) {
       expect((await get(url)).statusCode, url).toBe(401);
     }
@@ -119,6 +119,13 @@ describe('cross-tenant reads', () => {
     const res = await get(`/api/requests/${bob.requestId}`, alice.cookie);
     // 403 would confirm the id exists somewhere, which is itself a leak.
     expect(res.statusCode).toBe(404);
+  });
+
+  it('counts only its own traffic in the route breakdown', async () => {
+    // Each actor sent exactly one request, answered by the mock provider.
+    expect(JSON.parse((await get('/api/routes', alice.cookie)).body)).toEqual({
+      cached: 0, stopped: [], providers: [{ provider: 'mock', served: 1, failedOver: 0 }],
+    });
   });
 
   it('never returns another org\'s API keys', async () => {
