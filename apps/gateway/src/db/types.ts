@@ -76,7 +76,18 @@ export interface RequestsTable {
   error_message: string | null;
   idempotency_key: string | null;
   response_body: ColumnType<unknown, string | null, string | null> | null;
+  trace_id: string | null;
   created_at: DefaultedTimestamp;
+}
+
+export interface RequestAttemptsTable {
+  request_id: string;
+  attempt: number;
+  provider: string;
+  status: RequestStatus;
+  status_code: number;
+  duration_ms: number;
+  error_message: string | null;
 }
 
 export interface ModelPricingTable {
@@ -95,5 +106,6 @@ export interface DB {
   projects: ProjectsTable;
   api_keys: ApiKeysTable;
   requests: RequestsTable;
+  request_attempts: RequestAttemptsTable;
   model_pricing: ModelPricingTable;
 }

@@ -76,6 +76,20 @@ function optional(source: EnvSource, name: string, fallback: string): string {
 }
 
 /**
+ * Rejects a typo at boot. These values drive deletion and sampling, where NaN
+ * would not crash; it would quietly do the wrong thing.
+ */
+function numberInRange(
+  source: EnvSource, name: string, fallback: string, min: number, max: number,
+): number {
+  const value = Number(optional(source, name, fallback));
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new ConfigError(name, `${name} must be a number between ${min} and ${max}`);
+  }
+  return value;
+}
+
+/**
  * Rejects a session-signing secret that is absent, a known placeholder, too
  * short, or too repetitive to be random.
  *
@@ -148,9 +162,24 @@ export function loadConfig(source: EnvSource) {
     /** Any OpenAI-compatible endpoint: Groq, Together, vLLM, Ollama, LiteLLM. */
     openaiBaseUrl: source.OPENAI_BASE_URL ?? null,
 
+    /** Second OpenAI-compatible endpoint, used by the `openai-standby` provider. */
+    standbyApiKey: optional(source, 'STANDBY_API_KEY', '') || null,
+    standbyBaseUrl: optional(source, 'STANDBY_BASE_URL', '') || null,
+    /** Models the standby serves. Empty means every non-mock model. */
+    standbyModels: optional(source, 'STANDBY_MODELS', '')
+      .split(',').map((s) => s.trim()).filter(Boolean),
+
     rateLimitPerMinute: Number(optional(source, 'RATE_LIMIT_PER_MINUTE', '600')),
     cacheTtlSeconds: Number(optional(source, 'CACHE_TTL_SECONDS', '300')),
     upstreamTimeoutMs: Number(optional(source, 'UPSTREAM_TIMEOUT_MS', '30000')),
+
+    /** Background jobs run in this process unless switched off. */
+    jobsEnabled: optional(source, 'JOBS_ENABLED', 'true') !== 'false',
+    idempotencyRetentionHours: numberInRange(source, 'IDEMPOTENCY_RETENTION_HOURS', '24', 1, 24 * 365),
+
+    /** Base OTLP/HTTP URL. Unset means tracing is off and costs nothing. */
+    otlpEndpoint: optional(source, 'OTEL_EXPORTER_OTLP_ENDPOINT', '') || null,
+    traceSampleRatio: numberInRange(source, 'TRACE_SAMPLE_RATIO', '1', 0, 1),
 
     /** Signs dashboard session tokens. Rotating it invalidates every session. */
     authSecret: validateAuthSecret(source.AUTH_SECRET, isProd),

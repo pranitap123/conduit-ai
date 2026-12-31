@@ -15,7 +15,7 @@ actually implemented — this table is the source of truth, not the prose above.
 |---|---|---|
 | Fail-fast env config | Built | boots; throws on missing vars |
 | Structured logging with secret redaction | Built | redact list in `lib/logger.ts` |
-| SQL schema + forward-only migrator | Built | 3 migrations applied to Postgres 16 |
+| SQL schema + forward-only migrator | Built | 4 migrations applied to Postgres 16 |
 | API-key generation, hashing, verification | Built | 10 tests |
 | API-key revocation and expiry | Built | same suite + end-to-end |
 | Cost engine (exact decimal) | Built | 7 tests inc. float-drift proof |
@@ -38,15 +38,16 @@ actually implemented — this table is the source of truth, not the prose above.
 | CI (typecheck, tests, builds, image) | Built | real Postgres + Redis services |
 | Single-origin production serving | Built | booted and curl-verified |
 | Deployment configuration (`fly.toml`) | Written | **never executed — no live URL** |
-| Provider failover | Not started (V2) | — |
-| OpenTelemetry tracing | Not started (V2) | — |
-| BullMQ background jobs | Not started (V2) | — |
+| Provider failover, streamed and non-streamed | Built | 13 tests over real HTTP |
+| Upstream cancellation on client disconnect | Built | same suite |
+| OpenTelemetry tracing (OTLP/HTTP) | Built | 4 tests + exported to a local OTLP receiver |
+| BullMQ background jobs (retention, late pricing) | Built | 6 tests inc. two workers on one queue |
 | Rate limiting on login and signup | Built | 1 test; fails open by design |
 | Production secret validation (fail-fast) | Built | 23 tests inc. real process boot |
 | PII redaction of prompt content | Not implemented | — |
 | Postgres row-level security | Not implemented (ADR-007 explains) | — |
 
-**Test suite: 101 passing**, against a live Postgres and Redis. `npm test`.
+**Test suite: 130 passing**, against a live Postgres and Redis. `npm test`.
 
 ## Running it
 
@@ -77,6 +78,16 @@ docker compose --profile app up --build   # http://localhost:3000
 curl localhost:3000/health
 ```
 
+Failover works out of the box: `mock-fail-primary` fails on the first provider
+and is answered by the second.
+
+```bash
+curl -i localhost:3000/v1/chat/completions \
+  -H "Authorization: Bearer $CONDUIT_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"mock-fail-primary","messages":[{"role":"user","content":"hi"}]}'
+# x-conduit-provider: mock-standby
+```
+
 No API credentials are required. The mock provider keeps the whole system
 runnable with an empty `.env`.
 
@@ -100,6 +111,9 @@ npm test
 - [ADR-007: Dashboard auth, tenant isolation, RBAC](docs/decisions/ADR-007-dashboard-auth-and-isolation.md)
 - [ADR-008: Synthetic traffic drives the real gateway](docs/decisions/ADR-008-synthetic-traffic.md)
 - [ADR-009: Frontend architecture](docs/decisions/ADR-009-frontend-architecture.md)
+- [ADR-010: Provider failover](docs/decisions/ADR-010-provider-failover.md)
+- [ADR-011: OpenTelemetry tracing](docs/decisions/ADR-011-tracing.md)
+- [ADR-012: Background jobs on BullMQ](docs/decisions/ADR-012-background-jobs.md)
 
 ## A note on how this was built
 

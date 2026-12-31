@@ -23,6 +23,7 @@ import {
  *   mock-fail-retryable  -> 503, retryable
  *   mock-fail-permanent  -> 400, not retryable
  *   mock-slow            -> sleeps, for timeout and cancellation tests
+ *   mock-fail-primary    -> 503 from `mock`, served normally by `mock-standby`
  */
 const LATENCY_MS = 120;
 const SLOW_LATENCY_MS = 5_000;
@@ -38,10 +39,19 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export class MockProvider implements LLMProvider {
-  readonly name = 'mock';
+  constructor(readonly name: string = 'mock') {}
 
   supports(model: string): boolean {
     return model.startsWith('mock');
+  }
+
+  private injectFailure(model: string): void {
+    if (model === 'mock-fail-retryable' || (model === 'mock-fail-primary' && this.name === 'mock')) {
+      throw new ProviderError('mock upstream overloaded', this.name, true, 503);
+    }
+    if (model === 'mock-fail-permanent') {
+      throw new ProviderError('mock invalid request', this.name, false, 400);
+    }
   }
 
   async complete(req: CompletionRequest, signal: AbortSignal): Promise<CompletionResult> {
@@ -51,12 +61,7 @@ export class MockProvider implements LLMProvider {
       : LATENCY_MS;
     await sleep(base + Math.random() * base * 0.8, signal);
 
-    if (req.model === 'mock-fail-retryable') {
-      throw new ProviderError('mock upstream overloaded', 'mock', true, 503);
-    }
-    if (req.model === 'mock-fail-permanent') {
-      throw new ProviderError('mock invalid request', 'mock', false, 400);
-    }
+    this.injectFailure(req.model);
 
     const prompt = req.messages.map((m) => m.content).join(' ');
     const content = `[mock] echoing ${req.messages.length} message(s)`;
@@ -74,9 +79,7 @@ export class MockProvider implements LLMProvider {
   }
 
   async *stream(req: CompletionRequest, signal: AbortSignal): AsyncIterable<StreamChunk> {
-    if (req.model === 'mock-fail-permanent') {
-      throw new ProviderError('mock invalid request', 'mock', false, 400);
-    }
+    this.injectFailure(req.model);
 
     const prompt = req.messages.map((m) => m.content).join(' ');
     const words = `[mock] streamed reply for ${req.messages.length} message(s)`.split(' ');
@@ -86,7 +89,7 @@ export class MockProvider implements LLMProvider {
       // Abort mid-stream is a first-class case: the client disconnected, or the
       // upstream died. Both surface here as an aborted signal.
       if (signal.aborted) {
-        throw new ProviderError('stream aborted', 'mock', false);
+        throw new ProviderError('stream aborted', this.name, false);
       }
       await sleep(20, signal);
       emitted += 1;
@@ -94,7 +97,7 @@ export class MockProvider implements LLMProvider {
       // Simulate an upstream that dies part-way through, so partial-stream
       // usage accounting can actually be tested.
       if (req.model === 'mock-fail-midstream' && i === 2) {
-        throw new ProviderError('mock upstream closed mid-stream', 'mock', true, 502);
+        throw new ProviderError('mock upstream closed mid-stream', this.name, true, 502);
       }
 
       yield { delta: i === 0 ? word : ` ${word}`, done: false };

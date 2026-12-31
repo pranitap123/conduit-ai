@@ -180,7 +180,7 @@ describe('malformed responses', () => {
 /**
  * The adapter has no concept of "timeout" versus "client disconnected" — both
  * arrive identically, as an AbortSignal firing mid-request. routes.ts is what
- * gives the signal its meaning (a setTimeout for the former, request.raw's
+ * gives the signal its meaning (a setTimeout for the former, the response's
  * 'close' event for the latter); the adapter's whole contract is to honour
  * whatever signal it's handed, promptly and without leaking the connection.
  * Testing "cancellation" here is therefore testing both cases at once.

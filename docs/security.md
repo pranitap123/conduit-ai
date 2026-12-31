@@ -87,8 +87,12 @@ test asserting the upstream message does not appear in the response.
 ## Threat: prompt content retention
 The gateway does not store prompts or responses, with one exception: a request
 carrying an `Idempotency-Key` stores its response so the retry can be replayed.
-Those rows have no retention policy yet, which is a real gap for anyone handling
-regulated data.
+A background job erases the stored response and its key after
+`IDEMPOTENCY_RETENTION_HOURS`, 24 by default. It does not run where
+`JOBS_ENABLED=false`, so at least one instance must leave jobs on.
+
+Traces sent to an OpenTelemetry backend never contain prompts, responses, API
+keys or upstream error text. ADR-011.
 
 **Not implemented:** PII redaction of prompt content. Nothing in this repo
 claims it.

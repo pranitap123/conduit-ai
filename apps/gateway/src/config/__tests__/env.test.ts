@@ -132,3 +132,25 @@ describe('validateAuthSecret directly', () => {
     expect(() => validateAuthSecret(undefined, true)).toThrow(ConfigError);
   });
 });
+
+describe('V2 settings', () => {
+  it('runs jobs and leaves tracing off by default', () => {
+    expect(loadConfig(BASE)).toMatchObject({
+      jobsEnabled: true, idempotencyRetentionHours: 24, otlpEndpoint: null, traceSampleRatio: 1,
+    });
+    expect(loadConfig({ ...BASE, JOBS_ENABLED: 'false' }).jobsEnabled).toBe(false);
+  });
+
+  it('refuses a retention or sample ratio that is not a sensible number', () => {
+    // Retention drives deletion. A typo must stop the boot, not delete early.
+    for (const value of ['0', '-1', 'abc']) {
+      expect(() => loadConfig({ ...BASE, IDEMPOTENCY_RETENTION_HOURS: value }), value).toThrow(ConfigError);
+    }
+    expect(() => loadConfig({ ...BASE, TRACE_SAMPLE_RATIO: '1.5' })).toThrow(/between 0 and 1/);
+  });
+
+  it('parses the standby model list', () => {
+    expect(loadConfig({ ...BASE, STANDBY_MODELS: 'gpt-a, gpt-b,' }).standbyModels).toEqual(['gpt-a', 'gpt-b']);
+    expect(loadConfig(BASE).standbyModels).toEqual([]);
+  });
+});

@@ -45,6 +45,8 @@ const MODELS: Array<{ model: string; weight: number; stream?: boolean }> = [
   { model: 'mock-large', weight: 20 },
   { model: 'mock-small', weight: 12, stream: true },
   { model: 'mock-unpriced', weight: 5 },
+  // Fails on `mock`, then succeeds on `mock-standby` when that is enabled.
+  { model: 'mock-fail-primary', weight: 6 },
   { model: 'mock-fail-retryable', weight: 5 },
   { model: 'mock-fail-permanent', weight: 3 },
 ];
