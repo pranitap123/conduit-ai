@@ -1,13 +1,15 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { DemoButton } from '../components/DemoButton';
 import { Mark } from '../components/Mark';
 import { PipeDemo } from '../components/PipeDemo';
 import { buttonClass } from '../components/primitives';
+import { wake } from '../lib/api';
 import { TracePath } from '../components/TracePath';
 import { SOURCE_URL } from '../lib/links';
 
 export function Landing() {
+  useEffect(() => { wake().catch(() => { /* the demo button reports it */ }); }, []);
   return (
     <>
       <div className="on-pine min-h-dvh flex flex-col">

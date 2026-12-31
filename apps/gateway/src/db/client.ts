@@ -1,6 +1,7 @@
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { env } from '../config/env.js';
+import { logger } from '../lib/logger.js';
 import type { DB } from './types.js';
 
 /**
@@ -17,6 +18,11 @@ export const pool = new pg.Pool({
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
 });
+
+// A database that restarts, or a serverless one that goes to sleep, closes idle
+// connections. Without a listener that is an uncaught error and ends the process;
+// the pool has already dropped the connection and opens another when asked.
+pool.on('error', (err) => logger.warn({ err }, 'idle database connection closed'));
 
 export const db = new Kysely<DB>({
   dialect: new PostgresDialect({ pool }),

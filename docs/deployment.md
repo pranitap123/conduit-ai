@@ -63,6 +63,31 @@ behaviour after a suspected leak.
 Covered by `src/config/__tests__/env.test.ts` (the rules) and
 `startup.test.ts` (the process genuinely refuses to boot).
 
+## Render and Neon, free
+
+`render.yaml` describes the gateway and a Redis-compatible Key Value store on
+Render's free plan. Postgres is on Neon, because Render's own free database is
+deleted after 30 days. The dashboard is on Vercel, which forwards `/api`, `/v1`
+and `/health` to the gateway (`apps/dashboard/vercel.json`).
+
+1. On Neon, create a project in Singapore and copy its connection string with
+   **connection pooling off**. The migration lock belongs to a session, and a
+   pooler may hand each statement to a different one.
+2. On Render, choose **New, Blueprint**, pick this repository, and paste that
+   string as `DATABASE_URL` when asked. Everything else is filled in.
+3. If the gateway's address is not `https://conduit-pranitap123.onrender.com`,
+   put the real one in `vercel.json`.
+
+What the free plan costs in behaviour:
+
+- The gateway sleeps after 15 minutes without traffic and takes about a minute to
+  start. The public pages wake it as they open. Jobs and demo traffic stop while
+  it sleeps, and catch up when it starts.
+- Do not keep it awake with a pinger. Neon allows 100 compute hours a month, and
+  a gateway that never sleeps would keep the database awake past that.
+- The Key Value store can lose everything at any time. It holds only the cache,
+  the rate-limit counters and the job schedule, which is written again at boot.
+
 ## Fly.io
 
 ```bash

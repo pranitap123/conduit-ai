@@ -131,6 +131,17 @@ test('anyone can take the tour from the landing page to the end', async ({ page 
   await expect(page).toHaveURL('/app/requests');
 });
 
+test('a sleeping server is woken from the landing page, and the wait is explained', async ({ page }) => {
+  let asleep = true;
+  await page.route('**/health', (route) => asleep
+    ? route.fulfill({ contentType: 'text/html', body: '<p>Service waking up</p>' }) : route.continue());
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await expect(page.getByText('Waking the server')).toBeVisible();
+  asleep = false;
+  await expect(page).toHaveURL('/app');
+});
+
 test('someone with their own account is not given the tour', async ({ page }) => {
   await signUp(page);
   await page.goto('/app?tour=1');

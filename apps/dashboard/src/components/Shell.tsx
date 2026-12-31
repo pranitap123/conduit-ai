@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type Me } from '../lib/api';
+import { useWaiting, WAKING } from '../lib/useWaiting';
 import { MeContext } from '../lib/me';
 import { applyTheme, savedTheme } from '../lib/theme';
 import { TOUR_START } from '../lib/links';
@@ -18,11 +19,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState(savedTheme);
   const [params] = useSearchParams();
   const tour = params.get('tour');
+  const [answered, setAnswered] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
-    api.me().then(setMe).catch((e: unknown) => {
+    api.me().then(setMe).finally(() => setAnswered(true)).catch((e: unknown) => {
       // Signed out: go and sign in. Anything else, the page itself reports.
       if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
     });
@@ -33,6 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
     navigate(me?.demo === true ? '/' : '/login');
   };
 
+  const waiting = useWaiting(!answered);
   const touring = me?.demo === true && tour !== null;
   const quiet = 'h-11 text-[15px] text-ink-soft hover:text-ink underline-offset-4 hover:underline';
 
@@ -62,6 +65,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <button type="button" className={quiet} onClick={() => void signOut()}>{me?.demo === true ? 'Leave demo' : 'Sign out'}</button>
         </div>
       </header>
+      {waiting && <p role="status" className="mt-6 font-semibold">{WAKING}</p>}
       {me?.demo === true && (
         <aside aria-label="About this demo" className="mt-5 rounded-xl bg-surface px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
           <p className="max-w-[72ch]">

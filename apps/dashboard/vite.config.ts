@@ -10,6 +10,7 @@ export default defineConfig({
     // first-party. Production serves the built assets from the gateway itself.
     proxy: {
       '/api': { target: 'http://localhost:3000', changeOrigin: true },
+      '/health': { target: 'http://localhost:3000', changeOrigin: true },
       '/v1': { target: 'http://localhost:3000', changeOrigin: true },
     },
   },

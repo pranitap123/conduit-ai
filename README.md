@@ -33,11 +33,11 @@ is actually implemented — it is the source of truth, not the prose above.**
 | Analytics API (overview, timeseries, by-model) | Built | same suite |
 | Request explorer API + keyset pagination | Built | same suite |
 | View-only demo account that keeps itself supplied, with a guided tour | Built | 9 tests + 3 browser tests |
-| Dashboard UI (traffic, requests, keys, landing) | Built | 8 browser tests on the production build |
+| Dashboard UI (traffic, requests, keys, landing) | Built | 9 browser tests on the production build |
 | Docker image (multi-stage, non-root) | Built | `docker build` runs in CI |
 | CI (typecheck, tests, builds, image) | Built | real Postgres + Redis services |
 | Single-origin production serving | Built | booted and curl-verified |
-| Deployment configuration (`fly.toml`) | Written | **never executed — no live URL** |
+| Deployment configuration (`render.yaml`, `fly.toml`) | Written | see `docs/deployment.md` |
 | Provider failover, streamed and non-streamed | Built | 13 tests over real HTTP |
 | Upstream cancellation on client disconnect | Built | same suite |
 | OpenTelemetry tracing (OTLP/HTTP) | Built | 4 tests + exported to a local OTLP receiver |
@@ -50,7 +50,7 @@ is actually implemented — it is the source of truth, not the prose above.**
 | Sign out everywhere, CSRF guard, CSP | Built | isolation suite + browser tests |
 
 **Test suite: 172 passing**, against a live Postgres and Redis (`npm test`), plus
-8 in a real browser (`npm run build && npm run test:e2e`).
+9 in a real browser (`npm run build && npm run test:e2e`).
 
 ## Running it
 

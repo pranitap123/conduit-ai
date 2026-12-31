@@ -40,6 +40,32 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+let awake: Promise<void> | null = null;
+
+/**
+ * Resolves once the server answers. On a free host it sleeps when nobody is
+ * using it and takes about a minute to start, so the public pages call this as
+ * they open: by the time a visitor has read one, the server is usually up.
+ */
+export function wake(): Promise<void> {
+  awake ??= untilHealthy(Date.now() + 120_000).catch((e: unknown) => { awake = null; throw e; });
+  return awake;
+}
+
+async function untilHealthy(deadline: number): Promise<void> {
+  for (;;) {
+    // While it starts, the host may hold the request, refuse it, or answer with
+    // a page of its own. Only our own JSON counts.
+    const res = await fetch(`${API_BASE}/health`, { cache: 'no-store' }).catch(() => null);
+    const body = await res?.json().catch(() => null) as { status?: string } | null | undefined;
+    if (res?.ok === true && body?.status === 'ok') return;
+    // Nothing lives at this address, and waiting will not change that.
+    if (res?.status === 404) throw new ApiError(404, 'The server isn’t running');
+    if (Date.now() > deadline) throw new ApiError(503, 'The server didn’t start in time. Try again shortly.');
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+}
+
 export interface Me { email: string; org: { id: string; name: string }; role: string; demo: boolean }
 
 export interface Overview {

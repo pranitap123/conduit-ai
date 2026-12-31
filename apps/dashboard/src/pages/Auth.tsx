@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
+import { api, wake } from '../lib/api';
 import { bend } from '../lib/pipes';
+import { useWaiting, WAKING } from '../lib/useWaiting';
 import { useSize } from '../lib/useSize';
 import { Button, Field } from '../components/primitives';
 import { DemoButton } from '../components/DemoButton';
@@ -16,9 +17,13 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const navigate = useNavigate();
   const login = mode === 'login';
 
+  const waiting = useWaiting(busy);
+  useEffect(() => { wake().catch(() => { /* said when they submit */ }); }, []);
+
   const submit = async (): Promise<void> => {
     setBusy(true); setError(null);
     try {
+      await wake();
       if (login) await api.login(email, password);
       else await api.signup(email, password, orgName);
       navigate('/app');
@@ -42,6 +47,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' }) {
               autoComplete={login ? 'current-password' : 'new-password'}
               {...(login ? {} : { hint: 'At least 10 characters' })}
             />
+            {waiting && <p role="status" className="text-ink-soft">{WAKING}</p>}
             {error !== null && <p className="font-semibold text-failed-ink" role="alert">{error}</p>}
             <div className="mt-2 [&>button]:w-full">
               <Button type="submit" variant="primary" disabled={busy}>

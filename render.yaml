@@ -1,0 +1,36 @@
+# Render's free plan. The database is on Neon: see docs/deployment.md.
+services:
+  - type: web
+    name: conduit-pranitap123
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    # Not /ready: that queries the database, and would keep Neon awake.
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false # asked for once, in the Render dashboard
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: conduit-redis
+          property: connectionString
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: PORT
+        value: "3000"
+      - key: ENABLED_PROVIDERS
+        value: mock,mock-standby
+      - key: DEMO_ACCOUNT
+        value: "true"
+      - key: CORS_ORIGIN
+        value: https://conduit-ai-dashboard-three.vercel.app
+
+  - type: keyvalue
+    name: conduit-redis
+    plan: free
+    region: singapore
+    ipAllowList: [] # reachable only from the services above
+    # Only entries that expire may be evicted, so the job schedule survives.
+    maxmemoryPolicy: volatile-lru
