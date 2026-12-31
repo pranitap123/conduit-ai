@@ -1,6 +1,6 @@
 # ADR-009: Dashboard architecture
 
-**Status:** Accepted — 2026-09-02
+**Status:** Accepted — 2026-09-02, revised 2026-12-31 for the pipework redesign
 
 ## Vite SPA, not Next.js
 
@@ -27,7 +27,7 @@ two also removes a whole class of "which URL is the API" configuration bugs.
 
 ## Polling, not WebSockets
 
-The overview refreshes every 15 seconds with three small indexed queries.
+The overview refreshes every 15 seconds with four small indexed queries.
 
 **Rejected: WebSocket or SSE push.** Genuinely nicer, and the right answer if
 this were a live tail. Rejected because it adds connection lifecycle, reconnect
@@ -37,20 +37,34 @@ resolution. A cost dashboard is not a trading terminal.
 **Revisit when** a live request tail is added — that view has a real argument
 for streaming, and the SSE machinery already exists for the proxy path.
 
-## Route-level code splitting
+## One drawing system, no charting library
 
-The landing page is what a first-time visitor loads and needs no charting
-library. Splitting moved Recharts into the Overview chunk: the entry bundle went
-from 190 kB to 78 kB gzipped, and the landing page no longer downloads a
-charting library it never renders.
+The interface is drawn as pipework, because that is what a gateway is. A pipe's
+colour says what it carries and means the same thing on every screen: sky for a
+provider, pink for a standby, yellow for the cache, red for no answer. The
+traffic page draws every request in the window as the pipe it went down, with
+width proportional to volume.
+
+**Decision.** Hand-written SVG over a measured container, sharing one elbow
+function (`lib/pipes.ts`).
+
+**Rejected: Recharts and three.js,** both of which V1 used. Together they were
+about 850 kB of JavaScript before compression, for two bar charts and a
+decorative orb. The bars are now ~100 lines, and nothing in Recharts could draw
+the flow map.
+
+**The landing page's diagram is a simulation and says so.** It follows the real
+failover rules (ADR-010) with a shorter cool-down, and makes no request.
+
+Authenticated pages are still split per route, so a first visit downloads only
+the landing page.
 
 ## No component framework
 
-No shadcn/ui, no MUI. The product is tables, figures and two charts. A component
-kit would have supplied a lot of surface this design does not use, and the
-generated-dashboard look comes precisely from using a kit's defaults unchanged.
-Tailwind provides the tokens; the eight components in `src/components` are the
-whole system.
+No shadcn/ui, no MUI. A component kit would have supplied a lot of surface this
+design does not use, and the generic-dashboard look comes precisely from using a
+kit's defaults unchanged. Tailwind provides the tokens; `src/components` is the
+whole system. Fonts are self-hosted, so no page load reports to a third party.
 
 ## Money never becomes a JavaScript number
 
@@ -60,8 +74,9 @@ that will be summed. Parsing to `number` in the client would reintroduce the
 float error the backend exists to avoid.
 
 ## Accessibility floor
-Semantic tables with `<caption>` and scoped headers; one visible focus ring on
-every interactive element; the detail drawer closes on Escape and traps nothing
-the keyboard cannot reach; colour never carries meaning alone — every status
-pill states its outcome in words; `prefers-reduced-motion` disables the pipe
-animation and all transitions.
+
+Scoped table headers; one visible focus ring on every interactive element; the
+request detail is a native modal `<dialog>`, so the browser handles focus
+trapping, Escape and returning focus; colour never carries meaning alone (every
+outcome is stated in words, with a differently shaped mark); drawings carry a
+text summary; `prefers-reduced-motion` stops the pipes and all transitions.

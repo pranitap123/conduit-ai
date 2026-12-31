@@ -5,8 +5,9 @@ import type { DB } from '../db/types.js';
 /**
  * Every function here takes `orgId` as its FIRST argument and applies it as a
  * WHERE clause. There is no query in this file that can be called without a
- * tenant. That is the isolation model: not a middleware someone can forget to
- * register, but a parameter the type system requires.
+ * tenant: not a middleware someone can forget to register, but a parameter the
+ * type system requires. The routes also run them inside `withTenant`, so the
+ * database would refuse the rows even if a clause here were wrong. ADR-013.
  */
 
 export interface Overview {
@@ -154,6 +155,83 @@ export async function byModel(
   }));
 }
 
+export interface KeyUsage { requests: number; costUsd: string; unpriced: number }
+
+/** What each key sent and spent in the last 30 days. Keys that sent nothing are absent. */
+export async function keyUsage(db: Kysely<DB>, orgId: string): Promise<Map<string, KeyUsage>> {
+  const rows = await db
+    .selectFrom('requests')
+    .where('org_id', '=', orgId)
+    .where('created_at', '>=', new Date(Date.now() - 30 * 86_400_000))
+    .where('api_key_id', 'is not', null)
+    .groupBy('api_key_id')
+    .select([
+      'api_key_id',
+      sql<string>`count(*)`.as('requests'),
+      sql<string>`coalesce(sum(cost_usd) filter (where cost_known), 0)`.as('cost_usd'),
+      sql<string>`count(*) filter (where not cost_known)`.as('unpriced'),
+    ])
+    .execute();
+  return new Map(rows.map((r) => [r.api_key_id!, {
+    requests: Number(r.requests), costUsd: String(r.cost_usd), unpriced: Number(r.unpriced),
+  }]));
+}
+
+export interface TrafficRoutes {
+  cached: number;
+  /** Answered upstream, by the provider that answered. */
+  providers: Array<{ provider: string; served: number; failedOver: number }>;
+  /** Everything that did not succeed, by why. */
+  stopped: Array<{ status: string; requests: number }>;
+}
+
+/** Where each request ended up. The three groups always sum to the total. */
+export async function trafficRoutes(
+  db: Kysely<DB>, orgId: string, sinceHours = 24,
+): Promise<TrafficRoutes> {
+  const since = new Date(Date.now() - sinceHours * 3_600_000);
+  const rows = await db
+    .selectFrom('requests')
+    .where('org_id', '=', orgId)
+    .where('created_at', '>=', since)
+    .groupBy(['provider', 'status', 'cache_hit'])
+    .select([
+      'provider', 'status', 'cache_hit',
+      sql<string>`count(*)`.as('requests'),
+      sql<string>`count(*) filter (where retry_count > 0)`.as('failed_over'),
+    ])
+    .execute();
+
+  const routes: TrafficRoutes = { cached: 0, providers: [], stopped: [] };
+  const stopped = new Map<string, number>();
+  for (const r of rows) {
+    const n = Number(r.requests);
+    if (r.status !== 'SUCCESS') stopped.set(r.status, (stopped.get(r.status) ?? 0) + n);
+    else if (r.cache_hit) routes.cached += n;
+    else routes.providers.push({ provider: r.provider, served: n, failedOver: Number(r.failed_over) });
+  }
+  routes.providers.sort((a, b) => b.served - a.served);
+  routes.stopped = [...stopped].map(([status, requests]) => ({ status, requests }))
+    .sort((a, b) => b.requests - a.requests);
+  return routes;
+}
+
+/**
+ * Time alone is not a cursor: rows can share a timestamp, and a JavaScript Date
+ * drops the microseconds Postgres keeps. Either would skip rows between pages.
+ */
+export interface Cursor { at: string; id: string }
+
+export function parseCursor(raw: string): Cursor | null {
+  const [at, id, ...rest] = raw.split('_');
+  const valid = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(at ?? '')
+    && !Number.isNaN(Date.parse(at!)) && isUuid(id ?? '') && rest.length === 0;
+  return valid ? { at: at!, id: id! } : null;
+}
+
+export const isUuid = (s: string): boolean =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);
+
 export interface RequestFilters {
   status?: string;
   model?: string;
@@ -161,8 +239,8 @@ export interface RequestFilters {
   cacheHit?: boolean;
   projectId?: string;
   limit: number;
-  /** Keyset cursor: ISO timestamp of the last row on the previous page. */
-  before?: string;
+  /** Keyset cursor: the last row of the previous page. */
+  before?: Cursor;
 }
 
 export async function listRequests(
@@ -179,25 +257,34 @@ export async function listRequests(
       'requests.total_tokens', 'requests.cost_usd', 'requests.cost_known',
       'requests.cache_hit', 'requests.streamed', 'requests.retry_count',
       'requests.error_code', 'requests.project_id', 'projects.name as project_name',
+      sql<string>`to_char(requests.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('at'),
     ])
     // Keyset pagination, not OFFSET: OFFSET makes the database walk and discard
     // every skipped row, so page 500 costs 500 pages of work. This uses the
     // (org_id, created_at DESC) index directly and is O(page size) at any depth.
     .orderBy('requests.created_at', 'desc')
-    .limit(Math.min(f.limit, 200));
+    .orderBy('requests.id', 'desc')
+    .limit(f.limit);
 
-  if (f.before !== undefined) q = q.where('requests.created_at', '<', new Date(f.before));
+  if (f.before !== undefined) {
+    q = q.where(sql<boolean>`(requests.created_at, requests.id) < (${f.before.at}::timestamptz, ${f.before.id}::uuid)`);
+  }
   if (f.status !== undefined) q = q.where('requests.status', '=', f.status as never);
   if (f.model !== undefined) q = q.where('requests.model', '=', f.model);
   if (f.provider !== undefined) q = q.where('requests.provider', '=', f.provider);
   if (f.cacheHit !== undefined) q = q.where('requests.cache_hit', '=', f.cacheHit);
   if (f.projectId !== undefined) q = q.where('requests.project_id', '=', f.projectId);
 
-  return q.execute();
+  const rows = await q.execute();
+  const last = rows.at(-1);
+  return {
+    data: rows.map(({ at: _, ...row }) => row),
+    nextCursor: last === undefined || rows.length < f.limit ? null : `${last.at}_${last.id}`,
+  };
 }
 
 export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
-  return db
+  const row = await db
     .selectFrom('requests')
     .leftJoin('projects', 'projects.id', 'requests.project_id')
     .leftJoin('api_keys', 'api_keys.id', 'requests.api_key_id')
@@ -210,8 +297,19 @@ export async function getRequest(db: Kysely<DB>, orgId: string, id: string) {
       'requests.total_tokens', 'requests.cost_usd', 'requests.cost_known',
       'requests.cache_hit', 'requests.streamed', 'requests.retry_count',
       'requests.error_code', 'requests.error_message', 'requests.idempotency_key',
+      'requests.trace_id', 'requests.redacted_count',
       'projects.name as project_name',
       'api_keys.name as api_key_name', 'api_keys.prefix as api_key_prefix',
     ])
     .executeTakeFirst();
+  if (row === undefined) return undefined;
+
+  // Reached only with an id the tenant predicate above has already matched.
+  const attempts = await db
+    .selectFrom('request_attempts')
+    .where('request_id', '=', row.id)
+    .select(['attempt', 'provider', 'status', 'status_code', 'duration_ms', 'error_message'])
+    .orderBy('attempt')
+    .execute();
+  return { ...row, attempts };
 }

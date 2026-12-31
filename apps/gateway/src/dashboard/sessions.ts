@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 /**
  * Stateless signed session tokens for the dashboard.
@@ -8,10 +8,10 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
  * a spec surface we do not use, and a dependency. This is HMAC-SHA256 over
  * `userId.expiry`, which has no algorithm negotiation to confuse.
  *
- * WHY not server-side sessions in Redis: revocation would be instant, which is
- * genuinely better. Rejected for V1 because a Redis outage would then log
- * everyone out of the dashboard, and the dashboard is how you find out Redis is
- * down. Short expiry is the compromise. Noted in ADR-007.
+ * WHY not server-side sessions in Redis: a Redis outage would log everyone out
+ * of the dashboard, and the dashboard is how you find out Redis is down. The
+ * token carries when it was issued, and `users.sessions_revoked_at` refuses
+ * everything issued before it, which gives revocation without a session store.
  */
 const TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -24,7 +24,7 @@ export function signSession(userId: string, secret: string, now = Date.now()): s
 
 export function verifySession(
   token: string, secret: string, now = Date.now(),
-): { userId: string } | null {
+): { userId: string; issuedAt: Date } | null {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [userId, expiryRaw, sig] = parts as [string, string, string];
@@ -38,9 +38,5 @@ export function verifySession(
 
   const expiry = Number(expiryRaw);
   if (!Number.isFinite(expiry) || expiry <= now) return null;
-  return { userId };
-}
-
-export function newCsrfToken(): string {
-  return randomBytes(24).toString('base64url');
+  return { userId, issuedAt: new Date(expiry - TTL_MS) };
 }

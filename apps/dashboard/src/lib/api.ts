@@ -40,7 +40,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
-export interface Me { email: string; org: { id: string; name: string }; role: string }
+export interface Me { email: string; org: { id: string; name: string }; role: string; demo: boolean }
 
 export interface Overview {
   requests: number; errors: number; cacheHits: number; totalTokens: number;
@@ -57,6 +57,12 @@ export interface ModelRow {
   totalTokens: number; costUsd: string; costKnown: boolean; errorRate: number;
 }
 
+export interface TrafficRoutes {
+  cached: number;
+  providers: Array<{ provider: string; served: number; failedOver: number }>;
+  stopped: Array<{ status: string; requests: number }>;
+}
+
 export interface RequestRow {
   id: string; created_at: string; provider: string; model: string;
   status: string; status_code: number; latency_ms: number; upstream_ms: number | null;
@@ -65,7 +71,14 @@ export interface RequestRow {
   retry_count: number; error_code: string | null; project_name: string | null;
 }
 
+export interface RequestAttempt {
+  attempt: number; provider: string; status: string; status_code: number;
+  duration_ms: number; error_message: string | null;
+}
+
 export interface RequestDetail extends RequestRow {
+  /** Empty unless the request failed over: one attempt is just the request. */
+  attempts: RequestAttempt[]; trace_id: string | null; redacted_count: number;
   error_message: string | null; idempotency_key: string | null;
   api_key_name: string | null; api_key_prefix: string | null;
 }
@@ -74,6 +87,8 @@ export interface ApiKeyRow {
   id: string; name: string; prefix: string; last4: string; created_at: string;
   revoked_at: string | null; expires_at: string | null; last_used_at: string | null;
   project_name: string;
+  /** The last 30 days. */
+  usage: { requests: number; costUsd: string; unpriced: number };
 }
 
 export const api = {
@@ -82,11 +97,15 @@ export const api = {
     request<{ ok: true }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   signup: (email: string, password: string, orgName: string) =>
     request<{ ok: true }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, orgName }) }),
+  demo: () => request<{ ok: true }>('/api/auth/demo', { method: 'POST' }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  logoutEverywhere: () => request<{ ok: true }>('/api/auth/logout-everywhere', { method: 'POST' }),
 
   overview: (hours: number) => request<Overview>(`/api/overview?hours=${hours}`),
   timeseries: (hours: number) => request<Bucket[]>(`/api/timeseries?hours=${hours}`),
   models: (hours: number) => request<ModelRow[]>(`/api/models?hours=${hours}`),
+
+  routes: (hours: number) => request<TrafficRoutes>(`/api/routes?hours=${hours}`),
 
   requests: (params: Record<string, string>) =>
     request<{ data: RequestRow[]; nextCursor: string | null }>(
@@ -94,7 +113,7 @@ export const api = {
   request: (id: string) => request<RequestDetail>(`/api/requests/${id}`),
 
   keys: () => request<ApiKeyRow[]>('/api/keys'),
-  createKey: (name: string) =>
-    request<ApiKeyRow & { plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name }) }),
+  createKey: (name: string, expiresInDays?: number) =>
+    request<{ plaintext: string }>('/api/keys', { method: 'POST', body: JSON.stringify({ name, expiresInDays }) }),
   revokeKey: (id: string) => request<{ ok: true }>(`/api/keys/${id}/revoke`, { method: 'POST' }),
 };

@@ -56,24 +56,23 @@ export class ResponseCache {
 
   async get(scope: CacheScope, req: CompletionRequest): Promise<CompletionResult | null> {
     if (!isCacheable(req)) return null;
-    const raw = await this.redis.get(cacheKey(scope, req));
-    if (raw === null) return null;
     try {
-      return JSON.parse(raw) as CompletionResult;
+      const raw = await this.redis.get(cacheKey(scope, req));
+      return raw === null ? null : JSON.parse(raw) as CompletionResult;
     } catch {
-      // A corrupt entry must never take down a request. Treat it as a miss.
+      // Neither a corrupt entry nor an unreachable Redis may take down a
+      // request. Treat both as a miss.
       return null;
     }
   }
 
   async set(scope: CacheScope, req: CompletionRequest, result: CompletionResult): Promise<void> {
     if (!isCacheable(req)) return;
-    await this.redis.set(
-      cacheKey(scope, req),
-      JSON.stringify(result),
-      'EX',
-      this.ttlSeconds,
-    );
+    try {
+      await this.redis.set(cacheKey(scope, req), JSON.stringify(result), 'EX', this.ttlSeconds);
+    } catch {
+      // The answer has been paid for. Failing to keep a copy must not lose it.
+    }
   }
 
   /** Invalidate everything for one org, e.g. on offboarding. */

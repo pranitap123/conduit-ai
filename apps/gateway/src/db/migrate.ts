@@ -15,10 +15,15 @@ import { logger } from '../lib/logger.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
+/** Arbitrary, but must stay the same across versions. */
+const MIGRATION_LOCK = 7_270_001;
+
 export async function migrate(): Promise<string[]> {
   const client = await pool.connect();
   const applied: string[] = [];
   try {
+    // Instances booting together take turns; the later ones find nothing to do.
+    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK]);
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         name TEXT PRIMARY KEY,
@@ -47,6 +52,7 @@ export async function migrate(): Promise<string[]> {
     }
     return applied;
   } finally {
+    await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK]).catch(() => { /* connection lost, lock gone */ });
     client.release();
   }
 }

@@ -1,10 +1,9 @@
-/** The product mark: a gate with a counter beneath it. Drawn once, reused. */
-export function Mark({ size = 18 }: { size?: number }) {
+/** The product mark: a bend of flanged pipe that is also a C. */
+export function Mark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M3 7h18M3 7v13M21 7v13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
-      <path d="M7 7v6h10V7" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="12" cy="17" r="2" stroke="currentColor" strokeWidth="1.6" />
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M23 7.5H12.5a6.5 6.5 0 0 0 0 13H23" stroke="var(--color-cache)" strokeWidth="7" />
+      <path d="M24.5 2v11M24.5 15v11" stroke="var(--color-cache)" strokeWidth="4" />
     </svg>
   );
 }

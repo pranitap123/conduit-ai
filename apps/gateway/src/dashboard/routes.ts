@@ -1,23 +1,30 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import { generateApiKey } from '../auth/apiKeys.js';
 import { hashPassword, verifyPassword } from '../auth/passwords.js';
 import type { Redis } from 'ioredis';
 import { RateLimiter } from '../limits/rateLimiter.js';
+import { withTenant } from '../db/tenant.js';
 import type { DB } from '../db/types.js';
 import { apiError } from '../gateway/errors.js';
 import { signSession, verifySession } from './sessions.js';
-import { byModel, getRequest, listRequests, overview, timeseries } from './queries.js';
+import {
+  byModel, getRequest, isUuid, keyUsage, listRequests, overview, parseCursor, timeseries, trafficRoutes,
+} from './queries.js';
 
 export interface DashboardDeps {
   db: Kysely<DB>;
   redis: Redis;
   authSecret: string;
   secureCookies: boolean;
+  /** The one other site allowed to make changes on a user's behalf. */
+  dashboardOrigin: string;
+  /** Offer the public demo organization. */
+  demoAccount: boolean;
 }
 
-interface SessionUser { userId: string; orgId: string; role: string }
+interface SessionUser { userId: string; orgId: string; role: string; demo: boolean }
 
 declare module 'fastify' {
   interface FastifyRequest { session?: SessionUser }
@@ -25,8 +32,38 @@ declare module 'fastify' {
 
 const COOKIE = 'tg_session';
 
+const requestQuery = z.object({
+  status: z.enum(['SUCCESS', 'UPSTREAM_ERROR', 'CLIENT_ERROR', 'RATE_LIMITED', 'TIMEOUT', 'CANCELLED']).optional(),
+  model: z.string().optional(),
+  provider: z.string().optional(),
+  projectId: z.uuid().optional(),
+  cacheHit: z.enum(['true', 'false']).optional(),
+  before: z.string().optional(),
+  // Clamped rather than refused, whatever is asked for.
+  limit: z.coerce.number().catch(50).transform((n) => Math.min(Math.max(Math.trunc(n) || 50, 1), 200)),
+});
+
 export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps): Promise<void> {
   const limiter = new RateLimiter(deps.redis);
+
+  /** Runs a query as the signed-in user's org, under row-level security. */
+  const asTenant = <T>(req: FastifyRequest, fn: (trx: Transaction<DB>, orgId: string) => Promise<T>): Promise<T> =>
+    withTenant(deps.db, req.session!.orgId, (trx) => fn(trx, req.session!.orgId));
+
+  /**
+   * CSRF defence. In production the session cookie is SameSite=None, so that a
+   * dashboard hosted on another site can use it, which means the browser would
+   * also attach it to a request some other website makes. Browsers state where a
+   * request came from in Sec-Fetch-Site, and a page cannot forge that header.
+   * Clients that are not browsers do not send it, and carry no cookie to abuse.
+   */
+  app.addHook('onRequest', async (req, reply) => {
+    const site = req.headers['sec-fetch-site'];
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    if (site !== 'cross-site' && site !== 'same-site') return;
+    if (req.headers.origin === deps.dashboardOrigin) return;
+    await reply.code(403).send(apiError('permission_error', 'Cross-site request refused', req.id));
+  });
 
   /**
    * Credential-stuffing defence for the auth routes.
@@ -69,7 +106,9 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     }
     const membership = await deps.db
       .selectFrom('memberships')
-      .select(['org_id', 'role'])
+      .innerJoin('users', 'users.id', 'memberships.user_id')
+      .innerJoin('organizations', 'organizations.id', 'memberships.org_id')
+      .select(['org_id', 'role', 'users.sessions_revoked_at', 'organizations.is_demo'])
       .where('user_id', '=', session.userId)
       .executeTakeFirst();
 
@@ -77,7 +116,20 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
       await reply.code(403).send(apiError('permission_error', 'No organization', req.id));
       return false;
     }
-    req.session = { userId: session.userId, orgId: membership.org_id, role: membership.role };
+    if (membership.sessions_revoked_at !== null && session.issuedAt <= membership.sessions_revoked_at) {
+      await reply.code(401).send(apiError('authentication_error', 'Not signed in', req.id));
+      return false;
+    }
+    // Refused here rather than in each route, so that a route added later cannot
+    // forget. Everyone in the demo shares one account: one visitor's change, even
+    // signing out everywhere, would happen to all of them.
+    if (membership.is_demo && req.method !== 'GET' && req.method !== 'HEAD') {
+      await reply.code(403).send(apiError('permission_error', 'The demo is view-only', req.id));
+      return false;
+    }
+    req.session = {
+      userId: session.userId, orgId: membership.org_id, role: membership.role, demo: membership.is_demo,
+    };
     return true;
   };
 
@@ -145,7 +197,30 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     return reply.send({ ok: true });
   });
 
+  /** Signs a visitor in to the demo organization, where nothing can be changed. */
+  app.post('/api/auth/demo', async (req, reply) => {
+    if (!await limitAuth(req, reply)) return reply;
+    const visitor = !deps.demoAccount ? undefined : await deps.db.selectFrom('memberships')
+      .innerJoin('organizations', 'organizations.id', 'memberships.org_id')
+      .select('memberships.user_id')
+      .where('organizations.is_demo', '=', true).executeTakeFirst();
+    if (visitor === undefined) {
+      return reply.code(404).send(apiError('not_found', 'The demo isn’t running here', req.id));
+    }
+    setSessionCookie(reply, signSession(visitor.user_id, deps.authSecret), deps.secureCookies);
+    return reply.send({ ok: true });
+  });
+
   app.post('/api/auth/logout', async (_req, reply) => {
+    clearSessionCookie(reply, deps.secureCookies);
+    return reply.send({ ok: true });
+  });
+
+  /** Ends every session for this user: the answer to a stolen or forgotten one. */
+  app.post('/api/auth/logout-everywhere', async (req, reply) => {
+    if (!await requireSession(req, reply)) return reply;
+    await deps.db.updateTable('users').set({ sessions_revoked_at: new Date() })
+      .where('id', '=', req.session!.userId).execute();
     clearSessionCookie(reply, deps.secureCookies);
     return reply.send({ ok: true });
   });
@@ -153,11 +228,11 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
   app.get('/api/me', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
     const s = req.session!;
-    const org = await deps.db.selectFrom('organizations').select(['id', 'name'])
-      .where('id', '=', s.orgId).executeTakeFirstOrThrow();
+    const org = await asTenant(req, (trx, orgId) => trx.selectFrom('organizations').select(['id', 'name'])
+      .where('id', '=', orgId).executeTakeFirstOrThrow());
     const user = await deps.db.selectFrom('users').select('email')
       .where('id', '=', s.userId).executeTakeFirstOrThrow();
-    return reply.send({ email: user.email, org, role: s.role });
+    return reply.send({ email: user.email, org, role: s.role, demo: s.demo });
   });
 
   // ------------------------------------------------------------- analytics
@@ -169,42 +244,47 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
 
   app.get('/api/overview', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    return reply.send(await overview(deps.db, req.session!.orgId, hoursOf(req)));
+    return reply.send(await asTenant(req, (trx, orgId) => overview(trx, orgId, hoursOf(req))));
   });
 
   app.get('/api/timeseries', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    return reply.send(await timeseries(deps.db, req.session!.orgId, hoursOf(req)));
+    return reply.send(await asTenant(req, (trx, orgId) => timeseries(trx, orgId, hoursOf(req))));
   });
 
   app.get('/api/models', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    return reply.send(await byModel(deps.db, req.session!.orgId, hoursOf(req)));
+    return reply.send(await asTenant(req, (trx, orgId) => byModel(trx, orgId, hoursOf(req))));
+  });
+
+  app.get('/api/routes', async (req, reply) => {
+    if (!await requireSession(req, reply)) return reply;
+    return reply.send(await asTenant(req, (trx, orgId) => trafficRoutes(trx, orgId, hoursOf(req))));
   });
 
   app.get('/api/requests', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    const q = req.query as Record<string, string | undefined>;
-    const rows = await listRequests(deps.db, req.session!.orgId, {
-      limit: Math.min(Number(q.limit ?? '50') || 50, 200),
-      ...(q.status === undefined ? {} : { status: q.status }),
-      ...(q.model === undefined ? {} : { model: q.model }),
-      ...(q.provider === undefined ? {} : { provider: q.provider }),
-      ...(q.before === undefined ? {} : { before: q.before }),
-      ...(q.cacheHit === undefined ? {} : { cacheHit: q.cacheHit === 'true' }),
-      ...(q.projectId === undefined ? {} : { projectId: q.projectId }),
-    });
-    const last = rows.at(-1);
-    return reply.send({
-      data: rows,
-      nextCursor: last === undefined ? null : new Date(last.created_at).toISOString(),
-    });
+    const parsed = requestQuery.safeParse(req.query);
+    const before = parsed.data?.before === undefined ? undefined : parseCursor(parsed.data.before);
+    if (!parsed.success || before === null) {
+      return reply.code(400).send(apiError('invalid_request_error', 'Invalid filter', req.id));
+    }
+    const { status, model, provider, projectId, cacheHit, limit } = parsed.data;
+    return reply.send(await asTenant(req, (trx, orgId) => listRequests(trx, orgId, {
+      limit,
+      ...(status === undefined ? {} : { status }),
+      ...(model === undefined ? {} : { model }),
+      ...(provider === undefined ? {} : { provider }),
+      ...(before === undefined ? {} : { before }),
+      ...(cacheHit === undefined ? {} : { cacheHit: cacheHit === 'true' }),
+      ...(projectId === undefined ? {} : { projectId }),
+    })));
   });
 
   app.get('/api/requests/:id', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
     const { id } = req.params as { id: string };
-    const row = await getRequest(deps.db, req.session!.orgId, id);
+    const row = isUuid(id) ? await asTenant(req, (trx, orgId) => getRequest(trx, orgId, id)) : undefined;
     // 404, not 403: confirming that an id exists in someone else's org is
     // itself an information leak.
     if (row === undefined) {
@@ -217,18 +297,18 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
 
   app.get('/api/keys', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    const rows = await deps.db.selectFrom('api_keys')
+    const [rows, usage] = await asTenant(req, async (trx, orgId) => [await trx.selectFrom('api_keys')
       .innerJoin('projects', 'projects.id', 'api_keys.project_id')
-      .where('projects.org_id', '=', req.session!.orgId)  // tenant predicate
+      .where('projects.org_id', '=', orgId)  // tenant predicate
       .select([
         'api_keys.id', 'api_keys.name', 'api_keys.prefix', 'api_keys.last4',
         'api_keys.created_at', 'api_keys.revoked_at', 'api_keys.expires_at',
         'api_keys.last_used_at', 'projects.name as project_name',
       ])
       .orderBy('api_keys.created_at', 'desc')
-      .execute();
-    // key_hash is never selected. There is no code path that returns it.
-    return reply.send(rows);
+      .execute(), await keyUsage(trx, orgId)] as const);
+    // key_hash is never selected, and the tenant role has no right to read it.
+    return reply.send(rows.map((k) => ({ ...k, usage: usage.get(k.id) ?? { requests: 0, costUsd: '0', unpriced: 0 } })));
   });
 
   app.post('/api/keys', async (req, reply) => {
@@ -236,18 +316,24 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     if (req.session!.role === 'MEMBER') {
       return reply.code(403).send(apiError('permission_error', 'Requires ADMIN or OWNER', req.id));
     }
-    const parsed = z.object({ name: z.string().min(1).max(100) }).safeParse(req.body);
+    const parsed = z.object({
+      name: z.string().min(1).max(100),
+      expiresInDays: z.number().int().min(1).max(3650).optional(),
+    }).safeParse(req.body);
     if (!parsed.success) {
-      return reply.code(400).send(apiError('invalid_request_error', 'Invalid key name', req.id));
+      return reply.code(400).send(apiError('invalid_request_error', 'Invalid key', req.id));
     }
-    const project = await deps.db.selectFrom('projects').select('id')
-      .where('org_id', '=', req.session!.orgId).orderBy('created_at').executeTakeFirstOrThrow();
-
+    const { name, expiresInDays } = parsed.data;
     const key = generateApiKey();
-    const row = await deps.db.insertInto('api_keys').values({
-      project_id: project.id, name: parsed.data.name,
-      prefix: key.prefix, key_hash: key.keyHash, last4: key.last4,
-    }).returning(['id', 'name', 'prefix', 'last4', 'created_at']).executeTakeFirstOrThrow();
+    const row = await asTenant(req, async (trx, orgId) => {
+      const project = await trx.selectFrom('projects').select('id')
+        .where('org_id', '=', orgId).orderBy('created_at').executeTakeFirstOrThrow();
+      return trx.insertInto('api_keys').values({
+        project_id: project.id, name,
+        prefix: key.prefix, key_hash: key.keyHash, last4: key.last4,
+        expires_at: expiresInDays === undefined ? null : new Date(Date.now() + expiresInDays * 86_400_000),
+      }).returning(['id', 'name', 'prefix', 'last4', 'created_at', 'expires_at']).executeTakeFirstOrThrow();
+    });
 
     // The ONLY moment the plaintext exists outside the caller's memory.
     return reply.code(201).send({ ...row, plaintext: key.plaintext });
@@ -262,12 +348,12 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
     // The tenant check is in the UPDATE's WHERE clause, not a prior SELECT.
     // A read-then-write would leave a window where the key moves orgs between
     // the two statements; here the database enforces it atomically.
-    const result = await deps.db.updateTable('api_keys')
-      .set({ revoked_at: new Date() })
+    // COALESCE keeps the first revocation time if it is revoked again.
+    const result = isUuid(id) ? await asTenant(req, (trx, orgId) => trx.updateTable('api_keys')
+      .set((eb) => ({ revoked_at: eb.fn.coalesce('revoked_at', eb.val(new Date())) }))
       .where('id', '=', id)
-      .where('project_id', 'in',
-        deps.db.selectFrom('projects').select('id').where('org_id', '=', req.session!.orgId))
-      .executeTakeFirst();
+      .where('project_id', 'in', trx.selectFrom('projects').select('id').where('org_id', '=', orgId))
+      .executeTakeFirst()) : { numUpdatedRows: 0n };
 
     if (Number(result.numUpdatedRows) === 0) {
       return reply.code(404).send(apiError('not_found', 'Key not found', req.id));
@@ -277,9 +363,9 @@ export async function dashboardRoutes(app: FastifyInstance, deps: DashboardDeps)
 
   app.get('/api/projects', async (req, reply) => {
     if (!await requireSession(req, reply)) return reply;
-    return reply.send(await deps.db.selectFrom('projects')
+    return reply.send(await asTenant(req, (trx, orgId) => trx.selectFrom('projects')
       .select(['id', 'name', 'slug', 'created_at'])
-      .where('org_id', '=', req.session!.orgId).orderBy('created_at').execute());
+      .where('org_id', '=', orgId).orderBy('created_at').execute()));
   });
 }
 

@@ -11,9 +11,27 @@ built dashboard. It needs a Postgres database and a Redis instance.
 | `REDIS_URL` | yes | Same |
 | `AUTH_SECRET` | **yes in production** | Signs session cookies. See below |
 | `CORS_ORIGIN` | no | Unused when the dashboard is served from the same origin |
-| `ENABLED_PROVIDERS` | no | Defaults to `mock`. Add `openai` to enable the real adapter |
+| `ENABLED_PROVIDERS` | no | Defaults to `mock`. Add `openai` to enable the real adapter. Order is failover order |
 | `OPENAI_API_KEY` | only with `openai` enabled | Omitting it skips the provider rather than failing at request time |
 | `OPENAI_BASE_URL` | no | Point at Groq, Together, vLLM or any OpenAI-compatible endpoint |
+| `STANDBY_API_KEY`, `STANDBY_BASE_URL` | only with `openai-standby` enabled | Both are needed, or the standby is skipped |
+| `STANDBY_MODELS` | no | Comma-separated models the standby serves. Blank means all |
+| `JOBS_ENABLED` | no | Defaults to `true`. Leave it on for at least one instance |
+| `IDEMPOTENCY_RETENTION_HOURS` | no | Defaults to 24. Older keys and stored responses are erased |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | OTLP/HTTP base URL. Blank turns tracing off |
+| `OTEL_EXPORTER_OTLP_HEADERS` | no | Credentials for the tracing backend, as `key=value` |
+| `TRACE_SAMPLE_RATIO` | no | 0 to 1, defaults to 1 |
+| `PII_REDACTION` | no | `true` removes emails, card numbers and similar from prompts. ADR-014 |
+
+### Failover to a second provider
+
+```bash
+ENABLED_PROVIDERS=openai,openai-standby   # order is failover order
+```
+
+The standby must accept the same model names as the primary. Its ledger rows use
+the provider name `openai-standby`, so it needs its own `model_pricing` rows;
+without them its requests are recorded as unpriced. ADR-010.
 
 ### AUTH_SECRET
 
@@ -56,27 +74,29 @@ fly secrets set AUTH_SECRET="$(openssl rand -base64 32)"
 fly deploy
 ```
 
-Migrations run at boot, inside a transaction per file, before the server listens.
-For a single-machine deployment that is correct and simple. **With more than one
-machine it becomes a race** — two instances booting together would both try to
-apply the same migration. The transaction makes that safe rather than corrupting
-anything, but the right fix at that point is a release command:
+Migrations run at boot, before the server listens, each in its own transaction.
+A database lock makes instances that boot together take turns.
 
-```toml
-[deploy]
-  release_command = "node apps/gateway/dist/db/migrate.js"
+### The database user must be able to create a role, once
+
+Row-level security uses a role named `conduit_tenant`, which the first boot
+creates. Superusers and users with `CREATEROLE` can. If yours cannot, the boot
+stops with `permission denied to create role`; have an administrator run this
+first, then boot again:
+
+```sql
+CREATE ROLE conduit_tenant NOLOGIN;
+GRANT conduit_tenant TO your_app_user;
 ```
 
-Not enabled now, because a release command on a single machine adds a deploy
-step for no benefit. Recorded so the decision is visible rather than forgotten.
+## The demo account
 
-## Seeding the demo
+Set `DEMO_ACCOUNT=true` (already set in `fly.toml`). At boot the server creates a
+view-only account, opened by **Try the demo**, and sends it sample traffic: 300
+requests when its last day is bare, then 12 every ten minutes. There is nothing
+to run by hand. Requests older than 31 days are deleted, in that account only.
 
-```bash
-fly ssh console -C "node apps/gateway/dist/demo/seed.js --url http://localhost:3000 --count 500"
-```
-
-This drives real traffic through the deployed gateway. It does not insert rows.
+Leave it unset and the button answers that the demo isn't available.
 
 ## Any other host
 

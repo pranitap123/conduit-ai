@@ -1,170 +1,124 @@
 @import "tailwindcss";
 
 /*
- * One token system. Conduit is an instrumentation product — "a meter on a
- * pipe" — not a marketing site wearing a dashboard as a costume.
+ * Conduit is drawn as pipework. Colour identifies what a pipe carries, the way
+ * it does on a plant floor, and it means the same thing on every screen:
+ *
+ *   sky     answered by the first provider
+ *   pink    answered by the standby
+ *   yellow  answered from cache; also the one action colour
+ *   red     did not get an answer
+ *
+ * Pipe colours are fills only. Text on or beside them is always ink.
  */
 @theme {
-  --color-bg: #050506;
-  --color-surface: #0e0e11;
-  --color-surface-2: #18181c;
+  --color-bg: #0b2f26;
+  --color-surface: #113b30;
+  --color-surface-2: #1a4a3d;
+  --color-rule: #2c5f50;
 
-  --color-rule: #26262a;
-  --color-rule-soft: #1c1c1f;
+  --color-ink: #f3f6ee;
+  --color-ink-soft: #b9d0c4;
+  --color-ink-faint: #8fb0a2;
+  --color-on-pipe: #0b2f26;
 
-  --color-ink: #f2f2f3;
-  --color-ink-soft: #a3a3aa;
-  --color-ink-faint: #5c5c64;
-  --color-paper: #0a0a0b;
+  --color-primary: #8cc8ff;
+  --color-standby: #ff9cc2;
+  --color-pipe-3: #c3b1ff;
+  --color-pipe-4: #a5e8b8;
+  --color-cache: #ffc93c;
+  --color-failed: #ff6242;
+  --color-failed-ink: #ff9d86;
 
-  --color-accent: #4d8dff;
-  --color-accent-soft: rgba(77, 141, 255, 0.12);
-  --color-ambient-glow: rgba(77, 141, 255, 0.03);
-
-  --color-cost: #e0a324;
-  --color-cost-soft: rgba(224, 163, 36, 0.12);
-
-  --color-cache: #35b8b0;
-  --color-cache-soft: rgba(53, 184, 176, 0.12);
-
-  --color-error: #f0554f;
-  --color-error-soft: rgba(240, 85, 79, 0.12);
-
-  --color-success: #3fb56f;
-
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", "SF Mono", ui-monospace, monospace;
+  --font-sans: "Overpass Variable", "Overpass", system-ui, sans-serif;
+  --font-mono: "Overpass Mono Variable", ui-monospace, monospace;
 }
 
-:root[data-theme="light"] {
-  --color-bg: #fcfcfc;
-  --color-surface: #ffffff;
-  --color-surface-2: #f3f3f5;
+:root[data-theme="light"], .on-pale {
+  --color-bg: #dfe8e1;
+  --color-surface: #eff4ee;
+  --color-surface-2: #d0dcd3;
+  --color-rule: #b3c5b9;
 
-  --color-rule: #e2e2e4;
-  --color-rule-soft: #ececed;
+  --color-ink: #0b2f26;
+  --color-ink-soft: #365549;
+  --color-ink-faint: #4f6c60;
 
-  --color-ink: #0a0a0c;
-  --color-ink-soft: #57575f;
-  --color-ink-faint: #9c9ca4;
-  --color-paper: #ffffff;
-
-  --color-accent: #2f6fe0;
-  --color-accent-soft: rgba(47, 111, 224, 0.08);
-  --color-ambient-glow: rgba(47, 111, 224, 0.015);
-
-  --color-cost: #a06c00;
-  --color-cost-soft: rgba(160, 108, 0, 0.08);
-
-  --color-cache: #157b74;
-  --color-cache-soft: rgba(21, 123, 116, 0.08);
-
-  --color-error: #c73832;
-  --color-error-soft: rgba(199, 56, 50, 0.08);
-
-  --color-success: #1f8a4c;
+  --color-primary: #5cb0fb;
+  --color-standby: #ff7fb0;
+  --color-pipe-3: #a78fff;
+  --color-pipe-4: #6fce8b;
+  --color-failed-ink: #ac2a10;
+}
+/* The landing page keeps its own colours, whichever theme is saved. */
+:root .on-pine {
+  --color-bg: #0b2f26;
+  --color-surface: #113b30;
+  --color-surface-2: #1a4a3d;
+  --color-rule: #2c5f50;
+  --color-ink: #f3f6ee;
+  --color-ink-soft: #b9d0c4;
+  --color-ink-faint: #8fb0a2;
+  --color-primary: #8cc8ff;
+  --color-standby: #ff9cc2;
+  --color-pipe-3: #c3b1ff;
+  --color-pipe-4: #a5e8b8;
+  --color-failed-ink: #ff9d86;
 }
 
-html { color-scheme: dark; scroll-behavior: smooth; }
+html { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
 
 body {
-  background-color: var(--color-bg);
+  background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-x: clip; /* pipes run off the edge of the page */
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  transition: background-color 0.6s cubic-bezier(0.16, 1, 0.3, 1), color 0.4s ease;
-  overflow-x: hidden;
 }
+.on-pine, .on-pale { background: var(--color-bg); color: var(--color-ink); }
 
-/* Ambient structural lighting */
-.bg-ambient {
-  background-image: 
-    radial-gradient(circle at 15% 0%, var(--color-ambient-glow) 0%, transparent 40%),
-    radial-gradient(circle at 85% 100%, var(--color-ambient-glow) 0%, transparent 40%);
-  background-attachment: fixed;
-}
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
 
-/* Crisp, barely-there noise overlay. No text obstruction. */
-.bg-noise {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  opacity: 0.015;
-}
-:root[data-theme="light"] .bg-noise { opacity: 0.02; }
+/* Overpass is highway-sign lettering: it wants to be heavy, tight and large. */
+.sign { font-weight: 800; letter-spacing: -0.035em; line-height: 0.98; }
+.num  { font-variant-numeric: tabular-nums; }
+.code { font-family: var(--font-mono); font-variant-ligatures: none; }
 
-/* Typography */
-.t-hero    { font-size: clamp(2.75rem, 5vw, 4.25rem); line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; }
-.t-page    { font-size: clamp(1.75rem, 3vw, 2.25rem); line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
-.t-section { font-size: 1rem; font-weight: 600; letter-spacing: -0.005em; }
-.t-body    { font-size: 1rem; line-height: 1.65; }
-.t-label   { font-size: 0.8125rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-ink-soft); }
-.t-meta    { font-size: 0.875rem; color: var(--color-ink-soft); }
-.figure    { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-
-::selection { background: var(--color-accent-soft); color: var(--color-accent); }
+::selection { background: var(--color-cache); color: var(--color-on-pipe); }
 :where(a, button, input, select, [tabindex]):focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 3px solid var(--color-cache);
   outline-offset: 3px;
   border-radius: 4px;
 }
+:root[data-theme="light"] :where(a, button, input, select, [tabindex]):focus-visible,
+.on-pale :where(a, button, input, select, [tabindex]):focus-visible { outline-color: var(--color-ink); }
+.on-pine :where(a, button):focus-visible { outline-color: var(--color-cache) !important; }
 
-/* Motion System */
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+
+/* Requests moving through a pipe: a row of dots travelling along the path. */
+@keyframes flow { to { stroke-dashoffset: -44; } }
+.flowing { stroke-dasharray: 0 22; stroke-linecap: round; animation: flow 2.4s linear infinite; }
+
+/* A pipe being laid: revealed once, from its source. Needs pathLength="1". */
+@keyframes lay { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.laid { stroke-dasharray: 1; animation: lay 0.9s cubic-bezier(0.65, 0, 0.2, 1) both; }
+
+@keyframes drawer { from { transform: translateX(100%); } }
+.drawer { animation: drawer 0.32s cubic-bezier(0.2, 0.9, 0.25, 1); }
+
+@keyframes idle { 50% { opacity: 0.45; } }
+.idle { animation: idle 1.4s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
   }
-}
-
-@keyframes fade-up {
-  0% { opacity: 0; transform: translateY(16px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
-.animate-in { animation: fade-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-.stagger-1 { animation-delay: 60ms; }
-.stagger-2 { animation-delay: 120ms; }
-.stagger-3 { animation-delay: 180ms; }
-.stagger-4 { animation-delay: 240ms; }
-.stagger-5 { animation-delay: 300ms; }
-
-/* Panels: structured and premium. Shadows only appear on interaction. */
-.panel-hover { transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-.panel-hover:hover { 
-  background: var(--color-surface-2); 
-  border-color: var(--color-rule);
-  transform: translateY(-1px);
-  box-shadow: 0 8px 24px -12px rgba(0,0,0,0.15);
-}
-
-@keyframes slide-in-drawer {
-  from { opacity: 0; transform: translateX(24px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-.drawer-enter { animation: slide-in-drawer 0.4s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-@keyframes enter {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to { opacity: 1; transform: none; }
-}
-.enter { animation: enter 0.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-@keyframes pulse-ring {
-  0% { transform: scale(0.9); opacity: 0.6; }
-  100% { transform: scale(1.5); opacity: 0; }
-}
-.pulse-ring { position: relative; }
-.pulse-ring::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border: 1px solid var(--color-accent);
-  animation: pulse-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  .laid { stroke-dasharray: none; }
 }

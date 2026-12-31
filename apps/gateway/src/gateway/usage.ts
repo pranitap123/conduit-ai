@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { DB, RequestStatus } from '../db/types.js';
 import type { AuthContext } from '../auth/apiKeys.js';
+import { withTenant } from '../db/tenant.js';
 
 /**
  * Usage ledger writes.
@@ -10,6 +11,14 @@ import type { AuthContext } from '../auth/apiKeys.js';
  * still have cost money upstream. Recording only successes makes the ledger
  * disagree with the provider invoice, which defeats the product.
  */
+export interface AttemptRecord {
+  provider: string;
+  status: RequestStatus;
+  statusCode: number;
+  durationMs: number;
+  errorMessage: string | null;
+}
+
 export interface UsageRecord {
   ctx: AuthContext;
   provider: string;
@@ -24,14 +33,36 @@ export interface UsageRecord {
   costKnown: boolean;
   cacheHit: boolean;
   streamed: boolean;
-  retryCount: number;
+  /** Every upstream attempt, in order. Empty when upstream was never called. */
+  attempts: AttemptRecord[];
+  traceId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
   idempotencyKey: string | null;
   responseBody: unknown | null;
+  redactedCount: number;
 }
 
 export async function recordUsage(db: Kysely<DB>, r: UsageRecord): Promise<string> {
+  // The common case is one statement. Only a failed-over request needs a
+  // transaction, so that its row and its attempts commit or vanish together.
+  if (r.attempts.length <= 1) return insertRequest(db, r);
+  return db.transaction().execute(async (trx) => {
+    const id = await insertRequest(trx, r);
+    await trx.insertInto('request_attempts').values(r.attempts.map((a, i) => ({
+      request_id: id,
+      attempt: i + 1,
+      provider: a.provider,
+      status: a.status,
+      status_code: a.statusCode,
+      duration_ms: a.durationMs,
+      error_message: a.errorMessage,
+    }))).execute();
+    return id;
+  });
+}
+
+async function insertRequest(db: Kysely<DB>, r: UsageRecord): Promise<string> {
   const total =
     r.promptTokens === null && r.completionTokens === null
       ? null
@@ -56,9 +87,11 @@ export async function recordUsage(db: Kysely<DB>, r: UsageRecord): Promise<strin
       cost_known: r.costKnown,
       cache_hit: r.cacheHit,
       streamed: r.streamed,
-      retry_count: r.retryCount,
+      retry_count: Math.max(0, r.attempts.length - 1),
+      trace_id: r.traceId,
       error_code: r.errorCode,
       error_message: r.errorMessage,
+      redacted_count: r.redactedCount,
       idempotency_key: r.idempotencyKey,
       response_body: r.responseBody === null ? null : JSON.stringify(r.responseBody),
     })
@@ -89,13 +122,15 @@ export interface ReplayableRequest {
 export async function findReplay(
   db: Kysely<DB>, orgId: string, key: string,
 ): Promise<ReplayableRequest | null> {
-  const row = await db
+  // The one gateway read that returns stored content, so it goes through
+  // row-level security as well as the org filter.
+  const row = await withTenant(db, orgId, (trx) => trx
     .selectFrom('requests')
     .select(['id', 'status_code', 'response_body', 'model'])
     .where('org_id', '=', orgId)
     .where('idempotency_key', '=', key)
     .where('response_body', 'is not', null)
-    .executeTakeFirst();
+    .executeTakeFirst());
 
   if (row === undefined) return null;
   return {
