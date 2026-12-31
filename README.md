@@ -120,10 +120,4 @@ npm test
 - [ADR-012: Background jobs on BullMQ](docs/decisions/ADR-012-background-jobs.md)
 - [ADR-013: Row-level security](docs/decisions/ADR-013-row-level-security.md)
 - [ADR-014: PII redaction](docs/decisions/ADR-014-pii-redaction.md)
-
-## A note on how this was built
-
-The initial implementation was written with AI assistance. The ADRs record the
-decisions and the rejected alternatives so the reasoning is auditable rather
-than implied. Nothing in this README claims a capability the status table does
-not mark as built.
+- [ADR-015: Demo account](docs/decisions/ADR-015-demo-account.md)
