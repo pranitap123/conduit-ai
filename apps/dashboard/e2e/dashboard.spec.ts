@@ -109,6 +109,35 @@ test('a visitor looks around the demo without signing up, and cannot change it',
   await expect(page).toHaveURL('/');
 });
 
+test('anyone can take the tour from the landing page to the end', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Take a tour' }).click();
+  const tour = page.getByRole('dialog', { name: 'Tour' });
+  const next = tour.getByRole('button', { name: 'Next' });
+  for (const [i, [title, target, path]] of ([
+    ['Start with the bill', 'spend', '/app'], ['follow the pipes', 'flow', '/app'], ['when it happened', 'time', '/app'],
+    ['Look up any request', 'requests', '/app/requests'], ['rescued', 'requests', '/app/requests'], ['its own key', 'keys', '/app/keys'],
+  ] as const).entries()) {
+    await expect(tour.getByRole('heading')).toContainText(title);
+    await expect(tour.getByRole('heading')).toBeFocused();
+    await expect(page).toHaveURL(`${path}?tour=${i + 1}`);
+    await expect(page.locator(`[data-tour="${target}"]`)).toBeInViewport();
+    if (i < 5) await next.click();
+  }
+  await page.goBack();
+  await expect(tour.getByRole('heading')).toContainText('rescued');
+  await page.keyboard.press('Escape');
+  await expect(tour).toHaveCount(0);
+  await expect(page).toHaveURL('/app/requests');
+});
+
+test('someone with their own account is not given the tour', async ({ page }) => {
+  await signUp(page);
+  await page.goto('/app?tour=1');
+  await expect(page.getByText('Nothing in the pipe yet')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 for (const theme of ['dark', 'light']) {
   test(`no page scrolls sideways on a phone (${theme})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
@@ -123,6 +152,6 @@ for (const theme of ['dark', 'light']) {
     await page.goto('/login');
     await page.getByRole('button', { name: 'Try the demo' }).click();
     await expect(page).toHaveURL('/app');
-    for (const path of ['/app', '/app/requests', '/app/keys']) await check(path);
+    for (const path of ['/app', '/app/requests', '/app/keys', '/app?tour=2', '/app/requests?tour=5', '/app/keys?tour=6']) await check(path);
   });
 }

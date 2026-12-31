@@ -40,15 +40,25 @@ export function Overview() {
 
   return (
     <div className={data.hours === hours ? '' : 'opacity-60 transition-opacity'}>
-      <div className="flex flex-col-reverse lg:flex-row lg:items-start justify-between gap-6">
-        <h1 className="sign text-[clamp(2.25rem,4.9vw,4.25rem)] max-w-[17ch] num">
-          {o.requests === 0 ? `No traffic ${phrase}.` : (
-            <>{formatCost(o.costUsd)} for {o.requests.toLocaleString()} {o.requests === 1 ? 'request' : 'requests'} {phrase}.</>
-          )}
-        </h1>
-        <RangePicker hours={hours} onChange={setHours} />
+      <div data-tour="spend">
+        <div className="flex flex-col-reverse lg:flex-row lg:items-start justify-between gap-6">
+          <h1 className="sign text-[clamp(2.25rem,4.9vw,4.25rem)] max-w-[17ch] num">
+            {o.requests === 0 ? `No traffic ${phrase}.` : (
+              <>{formatCost(o.costUsd)} for {o.requests.toLocaleString()} {o.requests === 1 ? 'request' : 'requests'} {phrase}.</>
+            )}
+          </h1>
+          <RangePicker hours={hours} onChange={setHours} />
+        </div>
+        {error !== null && <p role="alert" className="mt-4 text-failed-ink font-semibold">Couldn’t refresh: {error}. These numbers may be out of date.</p>}
+
+        {o.requests > 0 && (
+          <p className="mt-6 text-[18px] text-ink-soft max-w-[62ch] num">
+            Half were answered within <b className="text-ink">{formatMs(o.p50LatencyMs)}</b> and 95% within <b className="text-ink">{formatMs(o.p95LatencyMs)}</b>.
+            They used {formatCount(o.totalTokens)} tokens.
+            {o.unpricedRequests > 0 && <> The total leaves out {o.unpricedRequests.toLocaleString()} {o.unpricedRequests === 1 ? 'request' : 'requests'} whose cost isn’t known.</>}
+          </p>
+        )}
       </div>
-      {error !== null && <p role="alert" className="mt-4 text-failed-ink font-semibold">Couldn’t refresh: {error}. These numbers may be out of date.</p>}
 
       {o.requests === 0 ? (
         <Empty
@@ -58,15 +68,9 @@ export function Overview() {
         />
       ) : (
         <>
-          <p className="mt-6 text-[18px] text-ink-soft max-w-[62ch] num">
-            Half were answered within <b className="text-ink">{formatMs(o.p50LatencyMs)}</b> and 95% within <b className="text-ink">{formatMs(o.p95LatencyMs)}</b>.
-            They used {formatCount(o.totalTokens)} tokens.
-            {o.unpricedRequests > 0 && <> The total leaves out {o.unpricedRequests.toLocaleString()} {o.unpricedRequests === 1 ? 'request' : 'requests'} whose cost isn’t known.</>}
-          </p>
+          <section className="mt-14" aria-label="Where requests went" data-tour="flow"><FlowMap key={data.hours} routes={data.r} /></section>
 
-          <section className="mt-14" aria-label="Where requests went"><FlowMap key={data.hours} routes={data.r} /></section>
-
-          <section className="mt-20">
+          <section className="mt-20" data-tour="time">
             <h2 className="sign text-[32px] mb-3">Over time</h2>
             <TrafficChart data={data.t} hours={data.hours} />
           </section>

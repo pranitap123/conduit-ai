@@ -86,7 +86,7 @@ export function Keys() {
               {...(mayManage ? { action: <Button variant="primary" onClick={() => setCreating(true)}>Create a key</Button> } : {})} />
           ) : (
             <>
-              <ul>{active.map(row)}</ul>
+              <ul data-tour="keys">{active.map(row)}</ul>
               {ended.length > 0 && (
                 <section className="mt-14">
                   <h2 className="sign text-[24px] mb-4">No longer working</h2>

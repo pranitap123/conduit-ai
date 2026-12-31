@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type Me } from '../lib/api';
 import { MeContext } from '../lib/me';
 import { applyTheme, savedTheme } from '../lib/theme';
+import { TOUR_START } from '../lib/links';
 import { Mark } from './Mark';
+import { Tour } from './Tour';
 
 const NAV = [
   { name: 'Traffic', path: '/app' },
@@ -14,6 +16,8 @@ const NAV = [
 export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [theme, setTheme] = useState(savedTheme);
+  const [params] = useSearchParams();
+  const tour = params.get('tour');
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => applyTheme(theme), [theme]);
@@ -29,6 +33,7 @@ export function Shell({ children }: { children: ReactNode }) {
     navigate(me?.demo === true ? '/' : '/login');
   };
 
+  const touring = me?.demo === true && tour !== null;
   const quiet = 'h-11 text-[15px] text-ink-soft hover:text-ink underline-offset-4 hover:underline';
 
   return (
@@ -63,10 +68,14 @@ export function Shell({ children }: { children: ReactNode }) {
             <b>This is a demo, and it’s view-only.</b>{' '}
             <span className="text-ink-soft">The shop, its models and their prices are invented. The requests really went through Conduit.</span>
           </p>
-          <Link to="/signup" className="font-bold underline underline-offset-4 decoration-2 whitespace-nowrap">Create your own account</Link>
+          <p className="flex flex-wrap gap-x-6 gap-y-2 font-bold whitespace-nowrap [&>a]:underline [&>a]:underline-offset-4 [&>a]:decoration-2">
+            {tour === null && <Link to={TOUR_START}>Take a tour</Link>}
+            <Link to="/signup">Create your own account</Link>
+          </p>
         </aside>
       )}
-      <main className="pt-10 sm:pt-14 pb-24"><MeContext value={me}>{children}</MeContext></main>
+      <main className={`pt-10 sm:pt-14 ${touring ? 'pb-[70dvh]' : 'pb-24'}`}><MeContext value={me}>{children}</MeContext></main>
+      {touring && <Tour step={Number(tour)} theme={theme} />}
     </div>
   );
 }

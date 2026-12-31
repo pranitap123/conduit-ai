@@ -26,7 +26,7 @@ export function Landing() {
               Conduit sits between your app and the model APIs. It switches providers when one fails,
               answers repeats from cache, and writes down what every request cost.
             </p>
-            <div className="mt-6"><DemoButton /></div>
+            <div className="mt-6 flex flex-wrap items-start gap-3"><DemoButton /><DemoButton tour variant="quiet" /></div>
           </div>
         </div>
         <PipeDemo />

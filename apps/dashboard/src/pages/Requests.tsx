@@ -83,7 +83,7 @@ function Table({ rows, selectedId, onSelect }: { rows: RequestRow[]; selectedId:
   // Scaled to the slowest request shown, so the outlier is visible at a glance.
   const slowest = Math.max(...rows.map((r) => r.latency_ms), 1);
   return (
-    <table className="w-full text-left num table-fixed">
+    <table className="w-full text-left num table-fixed" data-tour="requests">
       <thead className="text-ink-soft">
         <tr>
           <th scope="col" className="font-normal pb-2 w-28 hidden sm:table-cell">Time</th>
